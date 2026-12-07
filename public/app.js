@@ -2,6 +2,19 @@ const $=id=>document.getElementById(id);
 let activeStem=null,pollTimer=null,autoRunning=false,reviewCursor="",currentReview=null,reviewSeen=0,reviewInitialTotal=0,reviewSkipped=0,autoChecking=false;
 function toast(message){const el=$("toast");el.textContent=message;el.classList.add("show");clearTimeout(toast.timer);toast.timer=setTimeout(()=>el.classList.remove("show"),2800)}
 async function api(url,options={}){const response=await fetch(url,options);const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||"Request failed");return data}
+let updateReloadTimer=null;
+async function refreshUpdateStatus(){
+  try{
+    const u=await api("/api/update/status"),el=$("updateStatus");
+    if(!el)return;
+    el.textContent=u.state==="checking"?"CHECKING…":u.state==="pending"?"UPDATE WAITING":u.state==="installing"?"INSTALLING…":u.state==="restarting"?"RESTARTING…":u.state==="error"?"UPDATE PAUSED":u.state==="current"?"UP TO DATE":"AUTO-UPDATE ON";
+    el.title=u.error||u.message||"AudioDS checks GitHub every 10 minutes.";
+    el.className="update-status"+(u.state==="error"?" update-error":u.state==="restarting"?" update-working":"");
+    if(u.state==="restarting"&&!updateReloadTimer)updateReloadTimer=setTimeout(()=>location.reload(),6500);
+  }catch(e){}
+}
+refreshUpdateStatus();
+setInterval(refreshUpdateStatus,30000);
 $("dashboardRefresh").addEventListener("click",refreshDashboard);
 $("validateDataset").addEventListener("click",validateDataset);
 $("hfDownloadBtn").addEventListener("click",downloadHuggingFace);
