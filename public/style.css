@@ -189,3 +189,13 @@ footer{display:flex;justify-content:space-between;gap:12px;padding:18px 3px 35px
 .youtube-result strong{font-size:14px}
 .youtube-result p{margin:5px 0}
 .youtube-result small{color:var(--muted);font-size:11px}
+
+/* Side-by-side SRT / YouTube transcript diff */
+.diff-stats{font-weight:750;color:var(--text);margin-top:12px!important}
+.diff-timing{display:block;margin:4px 0 10px;color:var(--muted)}
+.diff-legend{font-size:11px;color:var(--muted);margin:10px 0 7px}
+.diff-side{margin-top:10px;border:1px solid var(--line);border-radius:8px;padding:10px;background:#0a1220}
+.diff-side>strong{display:block;font-size:12px;margin-bottom:7px;color:var(--muted)}
+.diff-text{font-size:13px;line-height:1.8;overflow-wrap:anywhere}
+.diff-word.removed{background:#51232d;color:#ffd9df;border-radius:3px;padding:1px 2px}
+.diff-word.added{background:#17452e;color:#d5ffe1;border-radius:3px;padding:1px 2px}
