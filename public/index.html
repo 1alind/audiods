@@ -16,7 +16,7 @@
   <section class="hero">
     <p class="eyebrow">TERMUX · PRIVATE WI-FI WORKSPACE</p>
     <h1>Turn recordings<br><em>into clean datasets.</em></h1>
-    <p class="sub">Upload matching MP3 and SRT files. AudioDS cuts every subtitle into a separate WAV directly on your Android device.</p>
+    <p class="sub">Download the MP3 and matching SRT files from Hugging Face. AudioDS cuts every subtitle into a separate WAV directly on your Android device.</p>
   </section>
 
   <section class="panel hf-panel">
@@ -25,20 +25,10 @@
     <div class="upload-actions"><span id="hfStatus" class="muted">Download source MP3 and SRT files directly to this phone.</span><button id="hfDownloadBtn" class="primary">Download to device</button></div>
   </section>
 
-  <section class="panel upload">
-    <div class="section-head"><div><span class="step">01</span><h2>Recordings</h2></div><span id="pairCount" class="muted">0 pairs</span></div>
-    <label class="drop" id="drop">
-      <input id="files" type="file" accept=".mp3,.srt,audio/mpeg" multiple>
-      <span class="upload-icon">↑</span>
-      <b>Choose MP3 + SRT files</b>
-      <small>or drop them here · filenames must match</small>
-    </label>
-    <div class="upload-actions"><span id="uploadInfo" class="muted">Files stay on this device.</span><button id="uploadBtn" class="primary" disabled>Upload files</button></div>
-  </section>
-
   <section class="panel">
+
     <div class="section-head"><div><span class="step">02</span><h2>Processing queue</h2></div><button id="refresh" class="quiet">Refresh ↻</button></div>
-    <div id="jobs" class="jobs"><div class="empty">No recordings yet. Add MP3 and SRT files above.</div></div>
+    <div id="jobs" class="jobs"><div class="empty">No recordings yet. Download the dataset from Hugging Face above.</div></div>
   </section>
 
   <section class="panel" id="clipsPanel" hidden>
