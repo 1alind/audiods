@@ -4,6 +4,18 @@ function toast(message){const el=$("toast");el.textContent=message;el.classList.
 async function api(url,options={}){const response=await fetch(url,options);const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||"Request failed");return data}
 $("refresh").addEventListener("click",refresh);
 $("hfDownloadBtn").addEventListener("click",downloadHuggingFace);
+$("uploadVerifiedBtn").addEventListener("click",uploadVerified);
+async function refreshHfUploadStatus(){
+  try{const s=await api("/api/hf/status");
+    $("hfUploadStatus").textContent=s.configured?`${s.verified} verified clips ready · destination ${s.repo}/verified_clips`:`${s.verified} verified clips · set HF_TOKEN in Termux to enable uploads`;
+    $("uploadVerifiedBtn").disabled=!s.configured||!s.verified;
+    $("uploadVerifiedBtn").textContent="Upload verified clips ("+s.verified+")";
+  }catch(e){$("hfUploadStatus").textContent=e.message}
+}
+async function uploadVerified(){const button=$("uploadVerifiedBtn");button.disabled=true;button.textContent="Uploading…";
+  try{const r=await api("/api/hf/upload",{method:"POST"});toast(`Uploaded ${r.uploaded} verified clips to ${r.repo}/${r.folder}`);$("hfUploadStatus").textContent=`Uploaded ${r.uploaded} clips to ${r.repo}/${r.folder}`}
+  catch(e){toast(e.message);$("hfUploadStatus").textContent=e.message}finally{refreshHfUploadStatus()}
+}
 async function refreshHuggingFace(){
   try{
     const r=await api("/api/hf/files");
@@ -57,6 +69,7 @@ function renderClips(data){
   const segments=data.segments||[];
   const verified=segments.filter(s=>s.state==="verified").length;
   $("clipStats").textContent=verified+" / "+segments.length+" verified";
+  refreshHfUploadStatus();
   for(const s of segments){
     const card=document.createElement("div");card.className="clip";
     const top=document.createElement("div");top.className="cliptop";
@@ -94,7 +107,13 @@ function renderClips(data){
         s.state=next;renderClips(data);refresh();
       }catch(e){toast(e.message);verify.disabled=false}
     });
-    actions.append(save,verify);card.append(top,audio,editor,actions);root.append(card);
+    const remove=document.createElement("button");remove.className="delete-clip";remove.textContent="Delete clip";
+    remove.addEventListener("click",async()=>{if(!confirm("Delete clip #"+s.id+"? The original MP3/SRT will remain untouched."))return;
+      remove.disabled=true;remove.textContent="Deleting…";
+      try{await api("/api/clips/"+encodeURIComponent(activeStem)+"/"+s.id,{method:"DELETE"});toast("Clip deleted.");await loadClips(activeStem);refresh();refreshHfUploadStatus()}
+      catch(e){toast(e.message);remove.disabled=false;remove.textContent="Delete clip"}
+    });
+    actions.append(save,verify,remove);card.append(top,audio,editor,actions);root.append(card);
   }
 }
-refresh();refreshHuggingFace();refreshAutoStatus();
+refresh();refreshHuggingFace();refreshAutoStatus();refreshHfUploadStatus();
