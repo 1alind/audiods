@@ -81,3 +81,10 @@ footer{display:flex;justify-content:space-between;gap:12px;padding:18px 3px 35px
   .upload-actions{align-items:stretch;flex-direction:column}
   .upload-actions button{width:100%}
 }
+
+.progress-wrap{margin-top:18px;padding:15px;border:1px solid var(--line);border-radius:12px;background:#0b1425}
+.progress-meta{display:flex;align-items:center;justify-content:space-between;gap:12px;color:var(--text);font-size:14px;margin-bottom:10px}
+.progress-meta span{font-variant-numeric:tabular-nums;color:var(--accent);font-weight:800}
+.progress-track{height:13px;border-radius:99px;overflow:hidden;background:#34435f;border:1px solid #52617c}
+.progress-fill{height:100%;width:0;background:linear-gradient(90deg,#a9d94b,var(--accent));border-radius:99px;transition:width .25s ease;box-shadow:0 0 12px #d4f47755}
+.progress-wrap p{margin:9px 0 0;overflow-wrap:anywhere}
