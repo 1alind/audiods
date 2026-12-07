@@ -173,6 +173,46 @@ function renderAutoCheckReportRows(){
       audio.src="/api/wav/"+encodeURIComponent(stem)+"/"+encodeURIComponent(clipId+".wav");
       audio.setAttribute("aria-label","Listen to suspicious clip "+item.key);
       article.appendChild(audio);
+      const actions=document.createElement("div");actions.className="report-actions";
+      const edit=document.createElement("button");edit.type="button";edit.className="quiet";edit.textContent="Edit text & timing";
+      const remove=document.createElement("button");remove.type="button";remove.className="delete-clip";remove.textContent="Delete permanently";
+      actions.append(edit,remove);article.appendChild(actions);
+      edit.addEventListener("click",async()=>{
+        if(article.querySelector(".report-editor"))return;
+        edit.disabled=true;
+        try{
+          const detail=await api("/api/clips/"+encodeURIComponent(stem)+"/"+encodeURIComponent(clipId)+"/details");
+          const segment=detail.segment,editor=document.createElement("div");editor.className="report-editor";
+          const startLabel=document.createElement("label");startLabel.textContent="Start (seconds)";
+          const startInput=document.createElement("input");startInput.type="number";startInput.min="0";startInput.step="0.01";startInput.value=Number(segment.start).toFixed(2);startLabel.appendChild(startInput);
+          const endLabel=document.createElement("label");endLabel.textContent="End (seconds)";
+          const endInput=document.createElement("input");endInput.type="number";endInput.min="0";endInput.step="0.01";endInput.value=Number(segment.end).toFixed(2);endLabel.appendChild(endInput);
+          const textLabel=document.createElement("label");textLabel.className="report-text-label";textLabel.textContent="Transcript";
+          const textInput=document.createElement("textarea");textInput.rows=3;textInput.maxLength=2000;textInput.value=segment.text||"";textLabel.appendChild(textInput);
+          const save=document.createElement("button");save.type="button";save.className="primary";save.textContent="Save changes";
+          const cancel=document.createElement("button");cancel.type="button";cancel.className="quiet";cancel.textContent="Cancel";
+          const editorActions=document.createElement("div");editorActions.className="report-actions";editorActions.append(save,cancel);
+          editor.append(startLabel,endLabel,textLabel,editorActions);article.appendChild(editor);
+          cancel.addEventListener("click",()=>editor.remove());
+          save.addEventListener("click",async()=>{
+            save.disabled=true;save.textContent="Saving…";
+            try{
+              const result=await api("/api/clips/"+encodeURIComponent(stem)+"/"+encodeURIComponent(clipId)+"/edit",{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({start:Number(startInput.value),end:Number(endInput.value),text:textInput.value})});
+              audio.src="/api/wav/"+encodeURIComponent(stem)+"/"+encodeURIComponent(result.segment.wav)+"?v="+Date.now();audio.load();
+              toast("Clip text and timing updated.");await loadAutoCheckReport();refreshDashboard();refreshHfUploadStatus();
+            }catch(error){toast(error.message);save.disabled=false;save.textContent="Save changes"}
+          });
+        }catch(error){toast(error.message)}
+        finally{edit.disabled=false}
+      });
+      remove.addEventListener("click",async()=>{
+        if(!confirm("Permanently delete this clip, its WAV, transcript, and automatic-check record? This cannot be undone."))return;
+        remove.disabled=true;remove.textContent="Deleting…";
+        try{
+          await api("/api/clips/"+encodeURIComponent(stem)+"/"+encodeURIComponent(clipId)+"/permanent",{method:"DELETE"});
+          toast("Clip permanently deleted.");await loadAutoCheckReport();refreshDashboard();refreshHfUploadStatus();
+        }catch(error){toast(error.message);remove.disabled=false;remove.textContent="Delete permanently"}
+      });
     }
     rows.appendChild(article);
   });
