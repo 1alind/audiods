@@ -1101,9 +1101,9 @@ async function main() {
     console.log("On this phone: http://127.0.0.1:" + PORT);
     for (const address of lanAddresses()) console.log("On same Wi-Fi: http://" + address + ":" + PORT);
     console.log("\nInput:  " + INPUT);
-    console.log("Automatic GitHub updates: enabled (checks every 10 minutes).");
+    console.log("Automatic GitHub updates: enabled (checks every 30 seconds).");
     setTimeout(checkForUpdates, 45000);
-    setInterval(checkForUpdates, 10 * 60 * 1000);
+    setInterval(checkForUpdates, 30 * 1000);
 
     console.log("Output: " + OUTPUT);
     console.log("Keep Termux open while using the website. Press Ctrl+C to stop.\n");
