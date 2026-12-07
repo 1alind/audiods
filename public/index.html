@@ -28,9 +28,9 @@
 
   <section class="panel youtube-panel">
     <div class="section-head"><div><span class="step">YT</span><h2>YouTube subtitles</h2></div><span class="muted">Channels or video links</span></div>
-    <p class="muted">Paste a YouTube channel /videos link to process its entire video list, or paste individual video links. AudioDS downloads available manual and automatic subtitle tracks as VTT. Videos are not downloaded.</p>
+    <p class="muted">The channel is pre-filled by default. Videos longer than 12 minutes are skipped before any subtitle files are downloaded. You can still replace the URL with another channel or individual video links. AudioDS downloads available manual and automatic subtitle tracks as VTT. Videos are not downloaded.</p>
     <label class="youtube-label" for="youtubeUrls">YouTube channel or video URL</label>
-    <textarea id="youtubeUrls" class="youtube-urls" rows="5" placeholder="https://www.youtube.com/@channel/videos"></textarea>
+    <textarea id="youtubeUrls" class="youtube-urls" rows="3" placeholder="https://www.youtube.com/@channel/videos">https://www.youtube.com/@haithamtalaatenglish9895/videos</textarea>
     <div class="upload-actions"><span id="youtubeSubtitleStatus" class="muted">Subtitles will be saved locally in data/youtube-subtitles.</span><button id="youtubeSubtitleBtn" class="primary">Download subtitles</button></div>
     <div id="youtubeSubtitleProgress" class="progress-wrap" hidden>
       <div class="progress-meta"><strong id="youtubeSubtitleStage">Preparing…</strong><span id="youtubeSubtitlePercent">0%</span></div>
