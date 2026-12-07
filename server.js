@@ -368,7 +368,7 @@ app.get("/api/wav/:stem/:file", (req, res) => {
 app.get("/api/waveform/:stem/:file", async (req,res) => {
   try {
     const stem=safeName(req.params.stem), file=path.basename(req.params.file);
-    if (!/^\\d{5}\\.wav$/.test(file)) return res.status(400).json({error:"Invalid clip file."});
+    if (!/^\d{5}\\.wav$/.test(file)) return res.status(400).json({error:"Invalid clip file."});
     const target=path.join(outputDir(stem),file);
     const child=spawn("ffmpeg",["-hide_banner","-loglevel","error","-i",target,"-f","s16le","-acodec","pcm_s16le","-ac","1","-ar","8000","pipe:1"],{stdio:["ignore","pipe","pipe"]});
     const chunks=[];let error="";
@@ -449,7 +449,7 @@ app.patch("/api/clips/:stem/:id", async (req, res) => {
 app.post("/api/clips/:stem/:id/restore", async (req, res) => {
   try {
     const stem = safeName(req.params.stem);
-    if (!/^\\d{5}$/.test(req.params.id)) return res.status(400).json({ error: "Invalid clip ID." });
+    if (!/^\d{5}$/.test(req.params.id)) return res.status(400).json({ error: "Invalid clip ID." });
     const manifestPath = path.join(outputDir(stem), "segments.json");
     const data = await readJson(manifestPath, null);
     if (!data) return res.status(404).json({ error: "Recording not found." });
@@ -472,7 +472,7 @@ app.patch("/api/recordings/:stem/speaker", async (req, res) => {
   const data = await readJson(file, null);
   if (!data) return res.status(404).json({ error: "Recording not found." });
   const speaker = String(req.body?.speaker_id || "").trim();
-  if (!/^[\\p{L}\\p{N}_-]{1,64}$/u.test(speaker)) return res.status(400).json({ error: "Speaker ID may contain letters, numbers, _ and - (1-64 characters)." });
+  if (!/^[\p{L}\p{N}_-]{1,64}$/u.test(speaker)) return res.status(400).json({ error: "Speaker ID may contain letters, numbers, _ and - (1-64 characters)." });
   data.speaker_id = speaker;
   data.updated = new Date().toISOString();
   await writeJson(file, data);
@@ -492,9 +492,9 @@ app.get("/api/clips/:stem/:id/quality", async (req, res) => {
     child.stderr.on("data", chunk => log += chunk.toString());
     const code = await new Promise((resolve,reject)=>{child.on("error",reject);child.on("close",resolve);});
     if (code !== 0) throw new Error("Audio analysis failed.");
-    const mean = Number((log.match(/mean_volume:\s*(-?[\\d.]+) dB/) || [])[1]);
-    const peak = Number((log.match(/max_volume:\s*(-?[\\d.]+) dB/) || [])[1]);
-    const silence = [...log.matchAll(/silence_(start|end):\\s*([\\d.]+)/g)].map(m=>({kind:m[1],time:Number(m[2])}));
+    const mean = Number((log.match(/mean_volume:\s*(-?[\d.]+) dB/) || [])[1]);
+    const peak = Number((log.match(/max_volume:\s*(-?[\d.]+) dB/) || [])[1]);
+    const silence = [...log.matchAll(/silence_(start|end):\s*([\d.]+)/g)].map(m=>({kind:m[1],time:Number(m[2])}));
     const issues = [];
     if (duration < 1) issues.push("Very short clip (under 1 second).");
     if (duration > 15) issues.push("Long clip (over 15 seconds); consider splitting.");
