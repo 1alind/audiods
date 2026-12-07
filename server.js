@@ -774,6 +774,44 @@ function runYtDlp(args) {
     child.on("close",code=>code===0?resolve(stdout.trim()):reject(new Error(stderr.trim().slice(-1800)||"yt-dlp exited with code "+code)));
   });
 }
+function listYoutubeChannel(url) {
+  return new Promise((resolve,reject)=>{
+    const child=spawn("yt-dlp",["--flat-playlist","--dump-json","--no-warnings",url],{stdio:["ignore","pipe","pipe"]});
+    let buffer="",stderr="",entries=[],settled=false;
+    const fail=error=>{if(!settled){settled=true;reject(error)}};
+    child.stdout.on("data",chunk=>{
+      buffer+=chunk.toString();
+      const lines=buffer.split(/\r?\n/);
+      buffer=lines.pop()||"";
+      for(const line of lines){
+        if(!line.trim())continue;
+        try{
+          const entry=JSON.parse(line);
+          if(!entry.id)return;
+          entries.push({url:"https://www.youtube.com/watch?v="+encodeURIComponent(entry.id),title:String(entry.title||"YouTube video"),id:String(entry.id)});
+          youtubeSubtitleTask.current=entries.length+" videos found";
+          youtubeSubtitleTask.message="Listing channel videos… "+entries.length+" found";
+          youtubeSubtitleTask.percent=Math.min(10,Math.max(1,Math.floor(entries.length/10)));
+          youtubeSubtitleTask.updated=Date.now();
+        }catch(error){fail(new Error("Could not parse yt-dlp channel listing: "+error.message));child.kill();return}
+      }
+    });
+    child.stderr.on("data",chunk=>{stderr=(stderr+chunk.toString()).slice(-3000)});
+    child.on("error",error=>fail(new Error(error.code==="ENOENT"?"yt-dlp is not installed. In Termux run: pkg install yt-dlp":error.message)));
+    child.on("close",code=>{
+      if(settled)return;
+      if(buffer.trim()){
+        try{
+          const entry=JSON.parse(buffer);
+          if(entry.id)entries.push({url:"https://www.youtube.com/watch?v="+encodeURIComponent(entry.id),title:String(entry.title||"YouTube video"),id:String(entry.id)});
+        }catch(error){fail(new Error("Could not parse yt-dlp channel listing: "+error.message));return}
+      }
+      if(code!==0){fail(new Error(stderr.trim().slice(-1800)||"yt-dlp exited with code "+code));return}
+      settled=true;
+      resolve(entries);
+    });
+  });
+}
 async function expandYoutubeInputs(inputs) {
   const videos=[];
   for(const url of inputs){
@@ -782,13 +820,8 @@ async function expandYoutubeInputs(inputs) {
       youtubeSubtitleTask.phase="listing";
       youtubeSubtitleTask.current="Reading channel video list";
       youtubeSubtitleTask.message="Finding every video in the channel…";
-      const raw=await runYtDlp(["--flat-playlist","--dump-single-json","--no-warnings",url]);
-      const info=JSON.parse(raw);
-      const entries=Array.isArray(info.entries)?info.entries:[];
-      for(const entry of entries){
-        if(!entry||!entry.id)continue;
-        videos.push({url:"https://www.youtube.com/watch?v="+encodeURIComponent(entry.id),title:String(entry.title||"YouTube video"),id:String(entry.id)});
-      }
+      const entries=await listYoutubeChannel(url);
+      videos.push(...entries);
     }else{
       videos.push({url,title:"",id:""});
     }
