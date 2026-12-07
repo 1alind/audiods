@@ -401,6 +401,7 @@ app.post("/api/process/:stem", async (req, res) => {
   try {
     const result = await processRecording(job, () => {}, req.body?.speaker_id);
     const verified = await buildMetadata();
+    requestLocalAutoCheck();
     res.json({ ok: true, ...result, verified });
   } catch (error) { res.status(500).json({ error: error.message }); }
 });
@@ -438,8 +439,13 @@ app.get("/api/review/next", async (req, res) => {
 });
 
 
+let localCheckRequested = false;
+function requestLocalAutoCheck() {
+  if (localCheckTask.running) { localCheckRequested = true; return; }
+  setImmediate(() => runLocalAutoCheck());
+}
 async function runLocalAutoCheck() {
-  if(localCheckTask.running)return;
+  if(localCheckTask.running) { localCheckRequested = true; return; }
   localCheckTask={running:true,phase:"preparing",percent:0,message:"Preparing local model…",done:0,total:0,current:"",error:null,updated:Date.now()};
   try {
     const manifests=await allManifests(),archive=await readVerified(),store=await readAutoChecks(),all=new Map(),queue=[];
@@ -453,7 +459,7 @@ async function runLocalAutoCheck() {
     }
     for(const item of all.values()){
       const segment=item.segment,old=store.clips[verifiedKey(item.stem,segment.id)];
-      if(old&&old.checkVersion===2&&Math.abs(Number(old.start)-Number(segment.start))<.001&&Math.abs(Number(old.end)-Number(segment.end))<.001&&old.status!=="error")continue;
+      if(old&&old.checkVersion===3&&Math.abs(Number(old.start)-Number(segment.start))<.001&&Math.abs(Number(old.end)-Number(segment.end))<.001&&old.status!=="error")continue;
       queue.push(item);
     }
     localCheckTask.total=queue.length;
@@ -462,9 +468,9 @@ async function runLocalAutoCheck() {
       localCheckTask.current=item.stem+" #"+item.segment.id;
       const file=path.join(outputDir(item.stem),path.basename(item.segment.wav||""));
       let result;
-      try{localCheckTask.phase="checking";localCheckTask.message="Running YAMNet locally in Termux…";result=await checkClip(file);}
-      catch(error){result={status:"error",speech:0,speechCoverage:null,silencePercent:0,top:[],flags:[error.message],model:"YAMNet · Termux CPU"};}
-      store.clips[verifiedKey(item.stem,item.segment.id)]={start:Number(item.segment.start),end:Number(item.segment.end),checkVersion:2,...result,checkedAt:new Date().toISOString()};
+      try{localCheckTask.phase="checking";localCheckTask.message="Running YAMNet locally in Termux…";result=await checkClip(file,segment.text);}
+      catch(error){result={status:"error",speech:0,speechCoverage:null,silencePercent:0,top:[],flags:[error.message],model:"YAMNet + waveform + transcript heuristics · Termux CPU"};}
+      store.clips[verifiedKey(item.stem,item.segment.id)]={start:Number(item.segment.start),end:Number(item.segment.end),checkVersion:3,...result,checkedAt:new Date().toISOString()};
       await writeJson(AUTO_CHECK_FILE,store);
       localCheckTask.done++;localCheckTask.percent=Math.round(localCheckTask.done/queue.length*100);
       localCheckTask.message="Checked "+localCheckTask.done+" / "+queue.length;
@@ -472,7 +478,10 @@ async function runLocalAutoCheck() {
     }
     localCheckTask.phase="complete";localCheckTask.percent=100;localCheckTask.message="Automatic checks complete.";
   } catch(error){localCheckTask.phase="error";localCheckTask.error=error.message;localCheckTask.message=error.message;}
-  finally{localCheckTask.running=false;localCheckTask.updated=Date.now();}
+  finally{
+    localCheckTask.running=false;localCheckTask.updated=Date.now();
+    if(localCheckRequested){localCheckRequested=false;setImmediate(()=>runLocalAutoCheck());}
+  }
 }
 app.get("/api/auto-check/report",async(_req,res)=>{
   try{
@@ -672,6 +681,7 @@ app.patch("/api/clips/:stem/:id/edit", async (req, res) => {
     delete checks.clips[verifiedKey(stem, id)];
     await writeJson(AUTO_CHECK_FILE, checks);
     const verified = await buildMetadata();
+    requestLocalAutoCheck();
     res.json({ ok: true, segment, updated: data.updated, verified });
   } catch (error) { res.status(500).json({ error: error.message || "Unable to update clip." }); }
 });
@@ -1102,6 +1112,7 @@ async function main() {
     for (const address of lanAddresses()) console.log("On same Wi-Fi: http://" + address + ":" + PORT);
     console.log("\nInput:  " + INPUT);
     console.log("Automatic GitHub updates: enabled (checks every 30 seconds).");
+    setTimeout(requestLocalAutoCheck, 8000);
     setTimeout(checkForUpdates, 45000);
     setInterval(checkForUpdates, 30 * 1000);
 
