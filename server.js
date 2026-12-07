@@ -329,6 +329,37 @@ app.get("/api/wav/:stem/:file", (req, res) => {
   if (!/^\d{5}\.wav$/.test(file)) return res.sendStatus(400);
   res.sendFile(path.join(outputDir(stem), file), error => { if (error && !res.headersSent) res.sendStatus(404); });
 });
+app.patch("/api/clips/:stem/:id/edit", async (req, res) => {
+  try {
+    const stem = safeName(req.params.stem);
+    if (!/^\\d{5}$/.test(req.params.id)) return res.status(400).json({ error: "Invalid clip ID." });
+    const manifestPath = path.join(outputDir(stem), "segments.json");
+    const data = await readJson(manifestPath, null);
+    if (!data) return res.status(404).json({ error: "Recording has not been processed." });
+    const segment = (data.segments || []).find(item => item.id === req.params.id);
+    if (!segment) return res.status(404).json({ error: "Clip not found." });
+    const start = Number(req.body?.start), end = Number(req.body?.end);
+    const text = String(req.body?.text ?? "").trim();
+    if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start) {
+      return res.status(400).json({ error: "Enter valid times. End must be after start." });
+    }
+    if (!text || text.length > 2000) return res.status(400).json({ error: "Text must contain 1 to 2000 characters." });
+    const source = inputFile(data.source);
+    const duration = await getDuration(source);
+    if (end > duration) return res.status(400).json({ error: "End time exceeds audio duration (" + duration.toFixed(2) + " seconds)." });
+    await makeWav(source, path.join(outputDir(stem), segment.wav), start, end);
+    segment.start = start;
+    segment.end = end;
+    segment.text = text;
+    segment.state = "pending";
+    data.updated = new Date().toISOString();
+    await writeJson(manifestPath, data);
+    const verified = await buildMetadata();
+    res.json({ ok: true, segment, verified });
+  } catch (error) {
+    res.status(500).json({ error: error.message || "Unable to update clip." });
+  }
+});
 app.patch("/api/clips/:stem/:id", async (req, res) => {
   const state = req.body?.state;
   if (!["verified", "pending"].includes(state)) return res.status(400).json({ error: "Invalid review state." });
