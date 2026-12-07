@@ -462,7 +462,7 @@ app.patch("/api/clips/:stem/:id/edit", async (req, res) => {
 app.patch("/api/clips/:stem/:id", async (req, res) => {
   try {
     const stem = safeName(req.params.stem), id = req.params.id;
-    if (!/^\d{5}$/.test(id) return res.status(400).json({ error: "Invalid clip ID." });
+    if (!/^\d{5}$/.test(id)) return res.status(400).json({ error: "Invalid clip ID." });
     const file = path.join(outputDir(stem), "segments.json");
     const data = await readJson(file, null);
     if (!data) return res.sendStatus(404);
@@ -585,7 +585,7 @@ app.get("/api/validate", async (_req,res) => {
       if(!String(clip.text||"").trim()) issues.push({stem,id:clip.id,level:"error",message:"Transcript is empty."});
       if(!clip.speaker_id) issues.push({stem,id:clip.id,level:"warning",message:"Speaker ID is missing."});
       if(!clip.language||clip.language==="und") issues.push({stem,id:clip.id,level:"warning",message:"Language code is not assigned."});
-      const normalized=String(clip.text||"").normalize("NFKC").toLocaleLowerCase().replace(/[\\s\\p{P}]+/gu," ").trim();
+      const normalized=String(clip.text||"").normalize("NFKC").toLocaleLowerCase().replace(/[\s\p{P}]+/gu," ").trim();
       if(normalized){if(seenText.has(normalized))issues.push({stem,id:clip.id,level:"warning",message:"Transcript duplicates "+seenText.get(normalized)+"."});else seenText.set(normalized,stem+" #"+clip.id);}
       try{
         const duration=await getDuration(file),expected=Number(clip.end)-Number(clip.start);
