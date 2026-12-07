@@ -26,22 +26,7 @@
     <div class="hf-upload-row"><span id="hfUploadStatus" class="muted">Hugging Face upload: checking…</span><button id="uploadVerifiedBtn" class="quiet" disabled>Upload verified clips</button></div>
   </section>
 
-  <section class="panel youtube-panel">
-    <div class="section-head"><div><span class="step">YT</span><h2>YouTube subtitles</h2></div><span class="muted">Channels or video links</span></div>
-    <p class="muted">The channel is pre-filled by default. Videos longer than 12 minutes are skipped before any subtitle files are downloaded. You can still replace the URL with another channel or individual video links. AudioDS downloads available manual and automatic subtitle tracks as VTT. Videos are not downloaded.</p>
-    <label class="youtube-label" for="youtubeUrls">YouTube channel or video URL</label>
-    <textarea id="youtubeUrls" class="youtube-urls" rows="3" placeholder="https://www.youtube.com/@channel/videos">https://www.youtube.com/@haithamtalaatenglish9895/videos</textarea>
-    <div class="upload-actions"><span id="youtubeSubtitleStatus" class="muted">Subtitles will be saved locally in data/youtube-subtitles.</span><button id="youtubeSubtitleBtn" class="primary">Download subtitles</button></div>
-    <div id="youtubeSubtitleProgress" class="progress-wrap" hidden>
-      <div class="progress-meta"><strong id="youtubeSubtitleStage">Preparing…</strong><span id="youtubeSubtitlePercent">0%</span></div>
-      <div class="progress-track"><div id="youtubeSubtitleFill" class="progress-fill"></div></div>
-      <p id="youtubeSubtitleMessage" class="muted">Waiting…</p>
-    </div>
-    <div id="youtubeSubtitleResults" class="youtube-results" hidden></div>
-    <div class="upload-actions"><button id="youtubeMatchBtn" class="quiet">Match subtitles to recordings</button></div>
-    <div id="youtubeMatchResults" class="youtube-results" hidden></div>
-    <p class="muted youtube-note">Requires yt-dlp in Termux. Install once with: <code>pkg install yt-dlp</code>. Manual and auto-generated tracks are stored separately.</p>
-  </section>
+
 
   <section class="panel dashboard-panel">
     <div class="section-head"><div><span class="step">TTS</span><h2>Dataset overview</h2></div><button id="dashboardRefresh" class="quiet">Refresh stats</button></div>
