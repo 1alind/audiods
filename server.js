@@ -271,23 +271,30 @@ app.post("/api/auto/start", (_req, res) => {
         }
         setAuto({ done: i + 1, percent: Math.round(45 * (i + 1) / files.length), current: file.name });
       }
-      const jobs = await listJobs();
-      const ready = jobs.filter(job => job.ready);
-      const missing = jobs.filter(job => !job.ready);
-      if (!ready.length) throw new Error("Downloaded files, but no matching MP3 + SRT pairs were found.");
+      const hfAudioNames = new Set(files.filter(file => /\.mp3$/i.test(file.name)).map(file => file.name.toLowerCase()));
+      const sourceJobs = (await listJobs()).filter(job => hfAudioNames.has(job.audio.toLowerCase()));
+      const ready = sourceJobs.filter(job => job.ready);
+      const missing = sourceJobs.filter(job => !job.ready);
+      if (!ready.length) throw new Error("Downloaded the source files, but no matching MP3 + SRT pairs were found.");
       let completed = 0;
+      const failed = [];
       setAuto({ phase: "processing", percent: 46, message: "Download complete. Processing " + ready.length + " matched recordings…", current: "", done: 0, total: ready.length });
       for (const job of ready) {
         setAuto({ current: job.stem, message: "Preparing " + job.stem, percent: Math.round(45 + 55 * completed / ready.length) });
-        await processRecording(job, (index, count) => {
-          const fraction = count ? index / count : 1;
-          setAuto({ percent: Math.min(99, Math.round(45 + 55 * (completed + fraction) / ready.length)), message: "Creating WAV clips: " + job.stem + " · " + index + "/" + count });
-        });
+        try {
+          await processRecording(job, (index, count) => {
+            const fraction = count ? index / count : 1;
+            setAuto({ percent: Math.min(99, Math.round(45 + 55 * (completed + fraction) / ready.length)), message: "Creating WAV clips: " + job.stem + " · " + index + "/" + count });
+          });
+        } catch (error) {
+          failed.push({ stem: job.stem, error: error.message });
+        }
         completed++;
-        setAuto({ done: completed, percent: Math.round(45 + 55 * completed / ready.length), message: "Processed " + completed + " of " + ready.length + " recordings." });
+        setAuto({ done: completed, percent: Math.round(45 + 55 * completed / ready.length), message: "Processed " + completed + " of " + ready.length + " recordings." + (failed.length ? " · " + failed.length + " failed" : "") });
       }
       const verified = await buildMetadata();
-      setAuto({ running: false, phase: "complete", percent: 100, current: "", message: "Finished. " + downloaded.length + " downloaded, " + skipped.length + " already present, " + completed + " recordings processed, " + missing.length + " without a matching pair, " + verified + " verified clips in metadata." });
+      const summary = "Finished. " + downloaded.length + " downloaded, " + skipped.length + " already present, " + (completed - failed.length) + " processed, " + failed.length + " failed, " + missing.length + " without a matching pair, " + verified + " verified clips in metadata.";
+      setAuto({ running: false, phase: failed.length || missing.length ? "complete_with_errors" : "complete", percent: 100, current: "", error: failed.length ? failed.map(item => item.stem + ": " + item.error).join(" | ") : null, message: summary });
     } catch (error) {
       console.error("AudioDS auto-run failed:", error);
       setAuto({ running: false, phase: "error", error: error.message, message: error.message, current: "" });
