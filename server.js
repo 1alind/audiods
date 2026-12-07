@@ -159,9 +159,9 @@ app.get("/api/status", async (_req, res) => {
   res.json({ ok: true, jobs: await listJobs(), metadata: "/api/metadata.csv" });
 });
 app.post("/api/upload", (req, res) => {
-  upload.array("files", 80)(req, res, error => {
+  upload.array("files", 80)(req, res, async error => {
     if (error) return res.status(400).json({ error: error.message });
-    res.json({ uploaded: (req.files || []).map(file => file.originalname), jobs: listJobs() });
+    res.json({ uploaded: (req.files || []).map(file => file.originalname), jobs: await listJobs() });
   });
 });
 app.post("/api/process/:stem", async (req, res) => {
@@ -174,6 +174,7 @@ app.post("/api/process/:stem", async (req, res) => {
     const subtitle = inputFile(job.srt);
     const cues = parseSrt(await fs.readFile(subtitle, "utf8"));
     const duration = await getDuration(source);
+    const sourceStat = await fs.stat(source);
     const dir = outputDir(stem);
     await fs.mkdir(dir, { recursive: true });
     const manifestPath = path.join(dir, "segments.json");
@@ -185,7 +186,7 @@ app.post("/api/process/:stem", async (req, res) => {
       const cue = cues[i], id = String(i + 1).padStart(5, "0"), wav = id + ".wav", target = path.join(dir, wav);
       if (cue.end > duration + 0.15) { skipped++; continue; }
       const prev = previous.get(id);
-      const same = prev && prev.text === cue.text && Math.abs(prev.start - cue.start) < 0.001 && Math.abs(prev.end - cue.end) < 0.001;
+      const same = prev && old.sourceSize === sourceStat.size && old.sourceMtimeMs === sourceStat.mtimeMs && prev.text === cue.text && Math.abs(prev.start - cue.start) < 0.001 && Math.abs(prev.end - cue.end) < 0.001;
       const exists = await fs.stat(target).then(s => s.isFile()).catch(() => false);
       if (!exists || !same) {
         await makeWav(source, target, cue.start, cue.end);
@@ -194,7 +195,7 @@ app.post("/api/process/:stem", async (req, res) => {
       segments.push({ id, wav, start: cue.start, end: cue.end, text: cue.text, state: same ? prev.state : "pending" });
     }
     await writeJson(manifestPath, {
-      source: job.audio, speaker_id: req.body?.speaker_id || old.speaker_id || "speaker_01",
+      source: job.audio, sourceSize: sourceStat.size, sourceMtimeMs: sourceStat.mtimeMs, speaker_id: req.body?.speaker_id || old.speaker_id || "speaker_01",
       sample_rate: 24000, channels: 1, updated: new Date().toISOString(), segments
     });
     const verified = await buildMetadata();
