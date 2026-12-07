@@ -165,14 +165,23 @@ function renderAutoCheck(check){
   if(check.soundEvents?.length)line("Detected sound events: "+check.soundEvents.slice(0,6).map(x=>x.name+" "+Math.round(Number(x.score||0)*100)+"%").join(" · "));
   line("AI screening is not a final judge. Listen before accepting.");
 }
-let reportSuspiciousOnly=false,latestAutoCheckReport=null;
-$("reportErrorsBtn").addEventListener("click",()=>{reportSuspiciousOnly=!reportSuspiciousOnly;renderAutoCheckReportRows();});
+let reportFilter="review",latestAutoCheckReport=null;
+function renderAutoCheckFilters(){
+  const wrap=$("reportFilters"),report=latestAutoCheckReport;
+  if(!wrap||!report)return;
+  const filters=[["all","All",report.total],["review","Needs review",report.counts.review],["suspicious","Suspicious",report.counts.suspicious],["clean","Clean",report.counts.clean],["error","Failed",report.counts.error]];
+  wrap.replaceChildren();
+  filters.forEach(([key,label,count])=>{
+    const button=document.createElement("button");button.type="button";button.className="report-filter"+(reportFilter===key?" active":"");
+    button.textContent=label+" ("+count+")";button.setAttribute("aria-pressed",String(reportFilter===key));
+    button.addEventListener("click",()=>{reportFilter=key;renderAutoCheckFilters();renderAutoCheckReportRows()});
+    wrap.appendChild(button);
+  });
+}
 function renderAutoCheckReportRows(){
   const rows=$("reportRows"),report=latestAutoCheckReport;
   if(!report)return;
-  const suspicious=(report.results||[]).filter(item=>item.status==="suspicious");
-  $("reportErrorsBtn").textContent=reportSuspiciousOnly?"View all clips":"View suspicious clips ("+suspicious.length+")";
-  const shown=reportSuspiciousOnly?suspicious:(report.results||[]);
+  const shown=reportFilter==="all"?(report.results||[]):(report.results||[]).filter(item=>item.status===reportFilter);
   rows.replaceChildren();
   if(!shown.length){const empty=document.createElement("p");empty.className="muted";empty.textContent=reportSuspiciousOnly?"No suspicious clips.":"No automatic check results yet.";rows.appendChild(empty);return}
   shown.forEach(item=>{
@@ -188,14 +197,14 @@ function renderAutoCheckReportRows(){
     const flags=[...(item.flags||[])];if(flags.length){const note=document.createElement("p");note.textContent=flags.join(" ");article.appendChild(note)}
     const sounds=(item.top||[]).slice(0,3).map(x=>x.name+" "+Math.round(Number(x.score||0)*100)+"%").join(" · ");
     if(sounds){const top=document.createElement("p");top.textContent="Top sounds: "+sounds;article.appendChild(top)}
-    if(item.status==="suspicious"){
+    {
       const parts=String(item.key||"").split("/"),clipId=parts.pop(),stem=parts.join("/");
       const audio=document.createElement("audio");audio.controls=true;audio.preload="none";audio.className="report-audio";
       audio.src="/api/wav/"+encodeURIComponent(stem)+"/"+encodeURIComponent(clipId+".wav");
-      audio.setAttribute("aria-label","Listen to suspicious clip "+item.key);
+      audio.setAttribute("aria-label","Listen to clip "+item.key);
       article.appendChild(audio);
       const actions=document.createElement("div");actions.className="report-actions";
-      const edit=document.createElement("button");edit.type="button";edit.className="quiet";edit.textContent="Edit text & timing";
+      const edit=document.createElement("button");edit.type="button";edit.className="quiet";edit.textContent="View / edit clip";
       const remove=document.createElement("button");remove.type="button";remove.className="delete-clip";remove.textContent="Delete permanently";
       actions.append(edit,remove);article.appendChild(actions);
       edit.addEventListener("click",async()=>{
@@ -281,6 +290,7 @@ async function loadAutoCheckReport(){
       const caption=document.createElement("span");caption.textContent=label;
       card.append(value,caption);summary.appendChild(card);
     });
+    renderAutoCheckFilters();
     renderAutoCheckReportRows();
   }catch(error){panel.hidden=false;rows.textContent="Could not load report: "+error.message}
 }
