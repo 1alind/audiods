@@ -26,6 +26,21 @@
     <div class="hf-upload-row"><span id="hfUploadStatus" class="muted">Hugging Face upload: checking…</span><button id="uploadVerifiedBtn" class="quiet" disabled>Upload verified clips</button></div>
   </section>
 
+  <section class="panel youtube-panel">
+    <div class="section-head"><div><span class="step">YT</span><h2>YouTube subtitles</h2></div><span class="muted">Up to 20 videos</span></div>
+    <p class="muted">Paste the 10 original YouTube video links, one per line. AudioDS downloads every available manual and automatic subtitle track as VTT. It does not download the videos or upload anything.</p>
+    <label class="youtube-label" for="youtubeUrls">Video URLs</label>
+    <textarea id="youtubeUrls" class="youtube-urls" rows="5" placeholder="https://www.youtube.com/watch?v=...\nhttps://youtu.be/...\nPaste one URL per line"></textarea>
+    <div class="upload-actions"><span id="youtubeSubtitleStatus" class="muted">Subtitles will be saved locally in data/youtube-subtitles.</span><button id="youtubeSubtitleBtn" class="primary">Download subtitles</button></div>
+    <div id="youtubeSubtitleProgress" class="progress-wrap" hidden>
+      <div class="progress-meta"><strong id="youtubeSubtitleStage">Preparing…</strong><span id="youtubeSubtitlePercent">0%</span></div>
+      <div class="progress-track"><div id="youtubeSubtitleFill" class="progress-fill"></div></div>
+      <p id="youtubeSubtitleMessage" class="muted">Waiting…</p>
+    </div>
+    <div id="youtubeSubtitleResults" class="youtube-results" hidden></div>
+    <p class="muted youtube-note">Requires yt-dlp in Termux. Install once with: <code>pkg install yt-dlp</code>. Manual and auto-generated tracks are stored separately.</p>
+  </section>
+
   <section class="panel dashboard-panel">
     <div class="section-head"><div><span class="step">TTS</span><h2>Dataset overview</h2></div><button id="dashboardRefresh" class="quiet">Refresh stats</button></div>
     <div class="stats-grid">
