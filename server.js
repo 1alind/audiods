@@ -436,17 +436,22 @@ async function runLocalAutoCheck() {
   if(localCheckTask.running)return;
   localCheckTask={running:true,phase:"preparing",percent:0,message:"Preparing local model…",done:0,total:0,current:"",error:null,updated:Date.now()};
   try {
-    const manifests=await allManifests(),store=await readAutoChecks(),queue=[];
+    const manifests=await allManifests(),archive=await readVerified(),store=await readAutoChecks(),all=new Map(),queue=[];
     for(const item of manifests){
       const stem=path.basename(path.dirname(item.file));
-      for(const segment of item.data.segments||[]){
-        const old=store.clips[verifiedKey(stem,segment.id)];
-        if(old&&Math.abs(Number(old.start)-Number(segment.start))<.001&&Math.abs(Number(old.end)-Number(segment.end))<.001&&old.status!=="error")continue;
-        queue.push({stem,segment});
-      }
+      for(const segment of item.data.segments||[])all.set(verifiedKey(stem,segment.id),{stem,segment});
+    }
+    for(const clip of archive.clips||[]){
+      const stem=safeName(clip.stem),segment={id:clip.id,wav:clip.wav,start:clip.start,end:clip.end,text:clip.text};
+      all.set(verifiedKey(stem,segment.id),{stem,segment});
+    }
+    for(const item of all.values()){
+      const segment=item.segment,old=store.clips[verifiedKey(item.stem,segment.id)];
+      if(old&&Math.abs(Number(old.start)-Number(segment.start))<.001&&Math.abs(Number(old.end)-Number(segment.end))<.001&&old.status!=="error")continue;
+      queue.push(item);
     }
     localCheckTask.total=queue.length;
-    if(!queue.length){localCheckTask.phase="complete";localCheckTask.message="No unchecked pending clips.";return;}
+    if(!queue.length){localCheckTask.phase="complete";localCheckTask.message="All clips already have current checks.";return;}
     for(const item of queue){
       localCheckTask.current=item.stem+" #"+item.segment.id;
       const file=path.join(outputDir(item.stem),path.basename(item.segment.wav||""));
