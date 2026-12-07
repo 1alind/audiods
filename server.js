@@ -129,14 +129,14 @@ async function getHuggingFaceFiles() {
     if (!Array.isArray(page)) throw new Error("Unexpected Hugging Face file list.");
     entries.push(...page);
     const link = response.headers.get("link") || "";
-    const next = link.match(/<([^>]+)>;\\s*rel="next"/i);
+    const next = link.match(/<([^>]+)>;\s*rel="next"/i);
     url = next ? next[1] : null;
   }
   const files = entries.filter(item =>
     item.type === "file" &&
     typeof item.path === "string" &&
     item.path.startsWith(HF_PATH + "/") &&
-    /\\.(mp3|srt)$/i.test(item.path)
+    /\.(mp3|srt)$/i.test(item.path)
   );
   const seen = new Set();
   return files.map(item => {
