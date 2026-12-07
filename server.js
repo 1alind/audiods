@@ -182,7 +182,7 @@ async function processRecording(job, onProgress = () => {}, speakerId = "speaker
   }
   await writeJson(manifestPath, {
     source: job.audio, sourceSize: sourceStat.size, sourceMtimeMs: sourceStat.mtimeMs,
-    speaker_id: speakerId || old.speaker_id || "speaker_01", sample_rate: 24000, channels: 1,
+    speaker_id: speakerId || old.speaker_id || "speaker_01", language: old.language || "und", sample_rate: 24000, channels: 1,
     deletedSegments, updated: new Date().toISOString(), segments
   });
   return { stem: job.stem, total: segments.length, created, reused, skipped };
@@ -199,13 +199,13 @@ async function allManifests() {
   return items;
 }
 async function buildMetadata(targetFile = path.join(OUTPUT, "metadata.csv"), prefix = "") {
-  const rows = [["file_name", "text", "speaker_id", "source_file", "start", "end", "duration", "sample_rate", "channels"]];
+  const rows = [["file_name", "text", "speaker_id", "language", "source_file", "start", "end", "duration", "sample_rate", "channels"]];
   for (const item of await allManifests()) {
     for (const segment of item.data.segments || []) {
       if (segment.state !== "verified") continue;
       rows.push([
         prefix + path.relative(OUTPUT, path.join(path.dirname(item.file), segment.wav)).split(path.sep).join("/"),
-        segment.text, item.data.speaker_id || "speaker_01", item.data.source,
+        segment.text, item.data.speaker_id || "speaker_01", item.data.language || "und", item.data.source,
         Number(segment.start).toFixed(3), Number(segment.end).toFixed(3),
         (Number(segment.end) - Number(segment.start)).toFixed(3), 24000, 1
       ]);
@@ -471,13 +471,13 @@ app.patch("/api/recordings/:stem/speaker", async (req, res) => {
   const file = path.join(outputDir(stem), "segments.json");
   const data = await readJson(file, null);
   if (!data) return res.status(404).json({ error: "Recording not found." });
-  const speaker = String(req.body?.speaker_id || "").trim();
+  const speaker = String(req.body?.speaker_id || "").trim();\n  const language = String(req.body?.language || "und").trim();
   if (!/^[\p{L}\p{N}_-]{1,64}$/u.test(speaker)) return res.status(400).json({ error: "Speaker ID may contain letters, numbers, _ and - (1-64 characters)." });
   data.speaker_id = speaker;
   data.updated = new Date().toISOString();
   await writeJson(file, data);
   await buildMetadata();
-  res.json({ ok: true, speaker_id: speaker });
+  res.json({ ok: true, speaker_id: speaker, language });
 });
 app.get("/api/clips/:stem/:id/quality", async (req, res) => {
   try {
