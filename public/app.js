@@ -28,7 +28,7 @@ async function downloadHuggingFace(){
     const r=await api("/api/hf/download",{method:"POST"});
     $("hfStatus").textContent="Downloaded "+r.downloaded.length+" · already present "+r.skipped.length+".";
     toast("Hugging Face download complete");
-    await refresh();refreshHuggingFace();await refreshHuggingFace();
+    await refresh();await refreshHuggingFace();
   }catch(e){$("hfStatus").textContent=e.message;toast(e.message)}
   finally{button.textContent="Download to device";button.disabled=false}
 }
