@@ -9,6 +9,7 @@ $("uploadVerifiedBtn").addEventListener("click",uploadVerified);
 $("startReview").addEventListener("click",()=>startReview());
 $("autoCheckBtn").addEventListener("click",autoCheckAll);
 $("youtubeSubtitleBtn").addEventListener("click",downloadYoutubeSubtitles);
+$("youtubeMatchBtn").addEventListener("click",matchYoutubeSubtitles);
 $("reviewSave").addEventListener("click",saveCurrentReview);
 $("reviewPreview").addEventListener("click",previewCurrentReview);
 $("reviewDelete").addEventListener("click",deleteCurrentReview);
@@ -54,6 +55,30 @@ async function downloadYoutubeSubtitles(){
     toast("Subtitle download finished"+(failed?" · "+failed+" video(s) need attention":""));
   }catch(error){$("youtubeSubtitleStatus").textContent=error.message;toast(error.message)}
   finally{button.disabled=false;button.textContent="Download subtitles"}
+}
+
+
+async function matchYoutubeSubtitles(){
+  const button=$("youtubeMatchBtn"),box=$("youtubeMatchResults");
+  button.disabled=true;button.textContent="Comparing…";box.hidden=false;box.replaceChildren();
+  try{
+    const result=await api("/api/youtube-subtitles/match");
+    const summary=document.createElement("p");summary.className="muted";
+    summary.textContent="Compared "+result.recordings+" recordings against "+result.tracks+" downloaded subtitle tracks. Matches are ranked by transcript word overlap.";
+    box.append(summary);
+    for(const item of result.matches){
+      const card=document.createElement("div");card.className="youtube-result";
+      const title=document.createElement("strong");title.textContent=item.recording;card.append(title);
+      const best=item.best;
+      const detail=document.createElement("p");detail.className="muted";
+      detail.textContent=best.title+" · "+best.language+" · "+best.kind+" · Similarity "+Math.round(best.score*100)+"% · "+best.matchedWords+"/"+best.sourceWords+" source words";
+      card.append(detail);
+      const link=document.createElement("a");link.href=best.url;link.target="_blank";link.rel="noopener";link.textContent="Open matched YouTube video";card.append(link);
+      if(best.score<0.12){const warn=document.createElement("small");warn.textContent="Weak match. Check manually before using it.";card.append(warn)}
+      box.append(card);
+    }
+  }catch(error){const p=document.createElement("p");p.className="muted";p.textContent=error.message;box.append(p)}
+  finally{button.disabled=false;button.textContent="Match subtitles to recordings"}
 }
 
 async function refreshHfUploadStatus(){
