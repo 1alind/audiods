@@ -172,7 +172,7 @@ async function autoCheckAll(){
     if(currentReview){const saved=await api("/api/auto-check/"+encodeURIComponent(currentReview.stem)+"/"+encodeURIComponent(currentReview.id));currentReview.autoCheck=saved.check;renderAutoCheck(saved.check);}
     refreshDashboard();toast("Termux audio checks complete.");
   }catch(error){$("autoCheckStatus").textContent=error.message;toast(error.message);}
-  finally{autoChecking=false;button.disabled=false;button.textContent="Auto-check pending clips";}
+  finally{autoChecking=false;button.disabled=false;button.textContent="Auto-check all clips";}
 }
 async function previewCurrentReview(){
   if(!currentReview)return;
