@@ -41,17 +41,32 @@
     </div>
   </section>
 
-  <section class="panel">
-    <div class="section-head"><div><span class="step">02</span><h2>Processing queue</h2></div><div class="queue-actions"><span id="pairCount" class="muted">0 recordings</span><button id="refresh" class="quiet">Refresh ↻</button></div></div>
-    <div id="jobs" class="jobs"><div class="empty">No recordings yet. Download the dataset from Hugging Face above.</div></div>
+  <section class="panel review-launch">
+    <div><span class="step">02</span><h2>Review all clips</h2><p class="muted">One clip at a time, across every recording.</p></div>
+    <div class="review-launch-actions"><span id="pendingCount" class="muted">Checking pending clips…</span><button id="startReview" class="primary">Start reviewing</button></div>
+    <div class="hf-upload-row"><span id="hfUploadStatus" class="muted">Hugging Face upload: checking…</span><button id="uploadVerifiedBtn" class="quiet" disabled>Upload verified clips</button></div>
   </section>
 
-  <section class="panel" id="clipsPanel" hidden>
-    <div class="section-head"><div><span class="step">03</span><h2 id="clipTitle">Review clips</h2></div><span id="clipStats" class="muted"></span></div>
-    <div class="speaker-row"><label for="speakerId">Speaker ID</label><input id="speakerId" maxlength="64" value="speaker_01" autocomplete="off"><label for="languageCode">Language</label><input id="languageCode" maxlength="16" value="und" autocomplete="off" placeholder="ar / kmr / en"><button id="saveSpeaker" class="quiet">Save metadata</button></div>
-    <div class="hf-upload-row"><span id="hfUploadStatus" class="muted">Hugging Face upload: checking…</span><button id="uploadVerifiedBtn" class="primary" disabled>Upload verified clips</button></div>
-    <div id="clips" class="clips"></div>
-    <div id="deletedClips" class="deleted-clips" hidden><h3>Recently deleted clips</h3><div id="deletedList"></div></div>
+  <section class="panel single-review" id="clipsPanel" hidden>
+    <div class="review-progress"><span id="reviewPosition">Clip 0</span><span id="reviewRemaining">0 pending</span></div>
+    <div class="review-track"><div id="reviewProgressFill"></div></div>
+    <div class="review-source" id="reviewSource"></div>
+    <div class="review-audio"><audio id="reviewAudio" controls preload="auto"></audio></div>
+    <label class="review-transcript" for="reviewText">Transcript</label>
+    <textarea id="reviewText" rows="3" maxlength="2000" spellcheck="false"></textarea>
+    <details class="review-edit">
+      <summary>Edit clip timing</summary>
+      <div class="review-times">
+        <label>Start (seconds)<input id="reviewStart" type="number" min="0" step="0.01"></label>
+        <label>End (seconds)<input id="reviewEnd" type="number" min="0" step="0.01"></label>
+      </div>
+    </details>
+    <div class="review-actions">
+      <button id="reviewDelete" class="delete-clip">Delete</button>
+      <button id="reviewSkip" class="quiet">Skip</button>
+      <button id="reviewSave" class="primary">Save ✓</button>
+    </div>
+    <p id="reviewHint" class="muted review-hint">Save to archive, Delete to remove, or Skip to leave it pending.</p>
   </section>
 
   <section class="export">
