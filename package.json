@@ -1,0 +1,14 @@
+{
+  "name": "audiods",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Local Wi-Fi MP3 and SRT dataset preparation studio for Termux",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^5.1.0",
+    "multer": "^2.0.2"
+  }
+}
