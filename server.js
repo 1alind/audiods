@@ -7,7 +7,7 @@ const path = require("node:path");
 const os = require("node:os");
 const { spawn } = require("node:child_process");
 const { pipeline } = require("node:stream/promises");
-const { Readable } = require("node:stream");
+const { Readable, Transform } = require("node:stream");
 
 const ROOT = __dirname;
 const DATA = path.join(ROOT, "data");
@@ -20,6 +20,8 @@ const HF_PATH = "original_audio";
 const HF_REVISION = "main";
 const HF_API = `https://huggingface.co/api/datasets/${HF_REPO}/tree/${HF_REVISION}/${HF_PATH}?recursive=true&expand=false&limit=1000`;
 const app = express();
+let autoTask = { running: false, phase: "idle", percent: 0, message: "Ready", current: "", done: 0, total: 0, error: null, updated: Date.now() };
+function setAuto(patch) { autoTask = { ...autoTask, ...patch, updated: Date.now() }; }
 
 for (const dir of [INPUT, OUTPUT, path.join(ROOT, "public")]) {
   require("node:fs").mkdirSync(dir, { recursive: true });
@@ -115,15 +117,26 @@ function csv(value) { return '"' + String(value ?? "").replace(/"/g, '""') + '"'
 
 
 async function getHuggingFaceFiles() {
-  const response = await fetch(HF_API, { headers: { "User-Agent": "AudioDS-Termux/1.0" } });
-  if (!response.ok) throw new Error("Hugging Face list failed: HTTP " + response.status);
-  const entries = await response.json();
-  if (!Array.isArray(entries)) throw new Error("Unexpected Hugging Face file list.");
+  let url = HF_API;
+  const entries = [];
+  const visited = new Set();
+  while (url) {
+    if (visited.has(url)) throw new Error("Hugging Face pagination loop detected.");
+    visited.add(url);
+    const response = await fetch(url, { headers: { "User-Agent": "AudioDS-Termux/1.0" } });
+    if (!response.ok) throw new Error("Hugging Face list failed: HTTP " + response.status);
+    const page = await response.json();
+    if (!Array.isArray(page)) throw new Error("Unexpected Hugging Face file list.");
+    entries.push(...page);
+    const link = response.headers.get("link") || "";
+    const next = link.match(/<([^>]+)>;\\s*rel="next"/i);
+    url = next ? next[1] : null;
+  }
   const files = entries.filter(item =>
     item.type === "file" &&
     typeof item.path === "string" &&
     item.path.startsWith(HF_PATH + "/") &&
-    /\.(mp3|srt)$/i.test(item.path)
+    /\\.(mp3|srt)$/i.test(item.path)
   );
   const seen = new Set();
   return files.map(item => {
@@ -135,17 +148,20 @@ async function getHuggingFaceFiles() {
     return { path: item.path, name, size: Number(item.size || 0) };
   });
 }
-async function downloadHuggingFaceFile(file) {
+async function downloadHuggingFaceFile(file, onBytes = () => {}) {
   const target = inputFile(file.name);
   const temp = target + ".download";
   const url = "https://huggingface.co/datasets/" + HF_REPO + "/resolve/" + HF_REVISION + "/" +
     file.path.split("/").map(encodeURIComponent).join("/") + "?download=true";
   const response = await fetch(url, { redirect: "follow", headers: { "User-Agent": "AudioDS-Termux/1.0" } });
   if (!response.ok || !response.body) throw new Error(file.name + ": download failed (HTTP " + response.status + ")");
+  let received = 0;
+  const meter = new Transform({ transform(chunk, _encoding, callback) { received += chunk.length; onBytes(received, file.size || Number(response.headers.get("content-length")) || 0); callback(null, chunk); } });
   try {
-    await pipeline(Readable.fromWeb(response.body), require("node:fs").createWriteStream(temp));
+    await pipeline(Readable.fromWeb(response.body), meter, require("node:fs").createWriteStream(temp));
     const stat = await fs.stat(temp);
-    if (file.size && stat.size !== file.size) throw new Error(file.name + ": size mismatch after download.");
+    const expected = file.size || Number(response.headers.get("content-length")) || 0;
+    if (expected && stat.size !== expected) throw new Error(file.name + ": size mismatch after download.");
     await fs.rename(temp, target);
     return stat.size;
   } catch (error) {
@@ -154,6 +170,37 @@ async function downloadHuggingFaceFile(file) {
   }
 }
 
+async function processRecording(job, onProgress = () => {}, speakerId = "speaker_01") {
+  const source = inputFile(job.audio);
+  const subtitle = inputFile(job.srt);
+  const cues = parseSrt(await fs.readFile(subtitle, "utf8"));
+  const duration = await getDuration(source);
+  const sourceStat = await fs.stat(source);
+  const dir = outputDir(job.stem);
+  await fs.mkdir(dir, { recursive: true });
+  const manifestPath = path.join(dir, "segments.json");
+  const old = await readJson(manifestPath, { segments: [] });
+  const previous = new Map((old.segments || []).map(item => [item.id, item]));
+  const segments = [];
+  let created = 0, reused = 0, skipped = 0;
+  for (let i = 0; i < cues.length; i++) {
+    const cue = cues[i], id = String(i + 1).padStart(5, "0"), wav = id + ".wav", target = path.join(dir, wav);
+    if (cue.end > duration + 0.15) { skipped++; onProgress(i + 1, cues.length); continue; }
+    const prev = previous.get(id);
+    const same = prev && old.sourceSize === sourceStat.size && old.sourceMtimeMs === sourceStat.mtimeMs && prev.text === cue.text && Math.abs(prev.start - cue.start) < 0.001 && Math.abs(prev.end - cue.end) < 0.001;
+    const exists = await fs.stat(target).then(stat => stat.isFile()).catch(() => false);
+    if (!exists || !same) { await makeWav(source, target, cue.start, cue.end); created++; }
+    else reused++;
+    segments.push({ id, wav, start: cue.start, end: cue.end, text: cue.text, state: same ? prev.state : "pending" });
+    onProgress(i + 1, cues.length);
+  }
+  await writeJson(manifestPath, {
+    source: job.audio, sourceSize: sourceStat.size, sourceMtimeMs: sourceStat.mtimeMs,
+    speaker_id: speakerId || old.speaker_id || "speaker_01", sample_rate: 24000, channels: 1,
+    updated: new Date().toISOString(), segments
+  });
+  return { stem: job.stem, total: segments.length, created, reused, skipped };
+}
 async function allManifests() {
   const dirs = await fs.readdir(OUTPUT, { withFileTypes: true }).catch(() => []);
   const items = [];
@@ -215,25 +262,57 @@ app.get("/api/hf/files", async (_req, res) => {
     res.status(502).json({ error: error.message });
   }
 });
-app.post("/api/hf/download", async (_req, res) => {
-  try {
-    const files = await getHuggingFaceFiles();
-    if (!files.length) return res.status(404).json({ error: "No MP3 or SRT files found in the Hugging Face folder." });
-    const downloaded = [], skipped = [];
-    for (const file of files) {
-      const target = inputFile(file.name);
-      const stat = await fs.stat(target).catch(() => null);
-      if (stat && file.size && stat.size === file.size) {
-        skipped.push(file.name);
-        continue;
+app.get("/api/auto/status", (_req, res) => res.json(autoTask));
+app.post("/api/auto/start", (_req, res) => {
+  if (autoTask.running) return res.status(409).json({ error: "An automatic run is already in progress." });
+  setAuto({ running: true, phase: "starting", percent: 0, message: "Preparing source list…", current: "", done: 0, total: 0, error: null });
+  res.status(202).json({ ok: true, task: autoTask });
+  (async () => {
+    try {
+      const files = await getHuggingFaceFiles();
+      if (!files.length) throw new Error("No MP3 or SRT files found in the Hugging Face folder.");
+      const downloaded = [], skipped = [];
+      setAuto({ phase: "downloading", percent: 1, message: "Found " + files.length + " source files. Downloading MP3 and SRT…", total: files.length, done: 0 });
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i];
+        const target = inputFile(file.name);
+        const stat = await fs.stat(target).catch(() => null);
+        if (stat && file.size && stat.size === file.size) skipped.push(file.name);
+        else {
+          setAuto({ phase: "downloading", current: file.name, message: "Downloading " + file.name, percent: Math.round(45 * i / files.length) });
+          await downloadHuggingFaceFile(file, (received, totalBytes) => {
+            const fraction = totalBytes ? Math.min(1, received / totalBytes) : 0;
+            setAuto({ current: file.name, percent: Math.round(45 * (i + fraction) / files.length), message: "Downloading " + file.name + (totalBytes ? " · " + Math.round(fraction * 100) + "%" : "") });
+          });
+          downloaded.push(file.name);
+        }
+        setAuto({ done: i + 1, percent: Math.round(45 * (i + 1) / files.length), current: file.name });
       }
-      await downloadHuggingFaceFile(file);
-      downloaded.push(file.name);
+      const jobs = await listJobs();
+      const ready = jobs.filter(job => job.ready);
+      const missing = jobs.filter(job => !job.ready);
+      if (!ready.length) throw new Error("Downloaded files, but no matching MP3 + SRT pairs were found.");
+      let completed = 0;
+      setAuto({ phase: "processing", percent: 46, message: "Download complete. Processing " + ready.length + " matched recordings…", current: "", done: 0, total: ready.length });
+      for (const job of ready) {
+        setAuto({ current: job.stem, message: "Preparing " + job.stem, percent: Math.round(45 + 55 * completed / ready.length) });
+        await processRecording(job, (index, count) => {
+          const fraction = count ? index / count : 1;
+          setAuto({ percent: Math.min(99, Math.round(45 + 55 * (completed + fraction) / ready.length)), message: "Creating WAV clips: " + job.stem + " · " + index + "/" + count });
+        });
+        completed++;
+        setAuto({ done: completed, percent: Math.round(45 + 55 * completed / ready.length), message: "Processed " + completed + " of " + ready.length + " recordings." });
+      }
+      const verified = await buildMetadata();
+      setAuto({ running: false, phase: "complete", percent: 100, current: "", message: "Finished. " + downloaded.length + " downloaded, " + skipped.length + " already present, " + completed + " recordings processed, " + missing.length + " without a matching pair, " + verified + " verified clips in metadata." });
+    } catch (error) {
+      console.error("AudioDS auto-run failed:", error);
+      setAuto({ running: false, phase: "error", error: error.message, message: error.message, current: "" });
     }
-    res.json({ ok: true, downloaded, skipped, jobs: await listJobs() });
-  } catch (error) {
-    res.status(502).json({ error: error.message });
-  }
+  })();
+});
+app.post("/api/hf/download", async (_req, res) => {
+  res.status(410).json({ error: "Use the automatic Download & process workflow." });
 });
 
 app.get("/api/status", async (_req, res) => {
@@ -247,43 +326,13 @@ app.post("/api/upload", (req, res) => {
 });
 app.post("/api/process/:stem", async (req, res) => {
   const stem = safeName(req.params.stem);
-  const jobs = await listJobs();
-  const job = jobs.find(item => item.stem === stem);
+  const job = (await listJobs()).find(item => item.stem === stem);
   if (!job || !job.srt) return res.status(404).json({ error: "Matching MP3 and SRT pair not found." });
   try {
-    const source = inputFile(job.audio);
-    const subtitle = inputFile(job.srt);
-    const cues = parseSrt(await fs.readFile(subtitle, "utf8"));
-    const duration = await getDuration(source);
-    const sourceStat = await fs.stat(source);
-    const dir = outputDir(stem);
-    await fs.mkdir(dir, { recursive: true });
-    const manifestPath = path.join(dir, "segments.json");
-    const old = await readJson(manifestPath, { segments: [] });
-    const previous = new Map((old.segments || []).map(s => [s.id, s]));
-    const segments = [];
-    let created = 0, reused = 0, skipped = 0;
-    for (let i = 0; i < cues.length; i++) {
-      const cue = cues[i], id = String(i + 1).padStart(5, "0"), wav = id + ".wav", target = path.join(dir, wav);
-      if (cue.end > duration + 0.15) { skipped++; continue; }
-      const prev = previous.get(id);
-      const same = prev && old.sourceSize === sourceStat.size && old.sourceMtimeMs === sourceStat.mtimeMs && prev.text === cue.text && Math.abs(prev.start - cue.start) < 0.001 && Math.abs(prev.end - cue.end) < 0.001;
-      const exists = await fs.stat(target).then(s => s.isFile()).catch(() => false);
-      if (!exists || !same) {
-        await makeWav(source, target, cue.start, cue.end);
-        created++;
-      } else reused++;
-      segments.push({ id, wav, start: cue.start, end: cue.end, text: cue.text, state: same ? prev.state : "pending" });
-    }
-    await writeJson(manifestPath, {
-      source: job.audio, sourceSize: sourceStat.size, sourceMtimeMs: sourceStat.mtimeMs, speaker_id: req.body?.speaker_id || old.speaker_id || "speaker_01",
-      sample_rate: 24000, channels: 1, updated: new Date().toISOString(), segments
-    });
+    const result = await processRecording(job, () => {}, req.body?.speaker_id);
     const verified = await buildMetadata();
-    res.json({ ok: true, stem, total: segments.length, created, reused, skipped, verified });
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
+    res.json({ ok: true, ...result, verified });
+  } catch (error) { res.status(500).json({ error: error.message }); }
 });
 app.get("/api/clips/:stem", async (req, res) => {
   const file = path.join(outputDir(req.params.stem), "segments.json");
