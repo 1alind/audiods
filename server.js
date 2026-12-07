@@ -364,7 +364,24 @@ app.get("/api/wav/:stem/:file", (req, res) => {
   if (!/^\d{5}\.wav$/.test(file)) return res.sendStatus(400);
   res.sendFile(path.join(outputDir(stem), file), error => { if (error && !res.headersSent) res.sendStatus(404); });
 });
-app.delete("/api/clips/:stem/:id", async (req, res) => {
+
+app.get("/api/waveform/:stem/:file", async (req,res) => {
+  try {
+    const stem=safeName(req.params.stem), file=path.basename(req.params.file);
+    if (!/^\\d{5}\\.wav$/.test(file)) return res.status(400).json({error:"Invalid clip file."});
+    const target=path.join(outputDir(stem),file);
+    const child=spawn("ffmpeg",["-hide_banner","-loglevel","error","-i",target,"-f","s16le","-acodec","pcm_s16le","-ac","1","-ar","8000","pipe:1"],{stdio:["ignore","pipe","pipe"]});
+    const chunks=[];let error="";
+    child.stdout.on("data",chunk=>chunks.push(chunk));
+    child.stderr.on("data",chunk=>error+=chunk.toString());
+    const code=await new Promise((resolve,reject)=>{child.on("error",reject);child.on("close",resolve);});
+    if(code!==0) throw new Error(error||"Unable to decode waveform.");
+    const pcm=Buffer.concat(chunks), samples=Math.floor(pcm.length/2), count=240, peaks=[];
+    for(let i=0;i<count;i++){const from=Math.floor(i*samples/count),to=Math.max(from+1,Math.floor((i+1)*samples/count));let peak=0;for(let j=from;j<to&&j<samples;j++)peak=Math.max(peak,Math.abs(pcm.readInt16LE(j*2))/32768);peaks.push(Number(peak.toFixed(3)));}
+    res.json({peaks,duration:samples/8000});
+  } catch(error){res.status(500).json({error:error.message||"Waveform generation failed."});}
+});
+\napp.delete("/api/clips/:stem/:id", async (req, res) => {
   try {
     const stem = safeName(req.params.stem);
     if (!/^\d{5}$/.test(req.params.id)) return res.status(400).json({ error: "Invalid clip ID." });
