@@ -28,7 +28,7 @@ Press **Download & process all**. AudioDS automatically:
 
 ## YouTube subtitles
 
-Use the **YouTube subtitles** panel to paste one video URL per line (up to 20). AudioDS checks each video and downloads every available manual and auto-generated subtitle track as VTT. Tracks are kept separately in `data/youtube-subtitles/manual` and `data/youtube-subtitles/automatic`, with an `index.json` describing the source video and available languages. It does not download video/audio or upload subtitle files.
+Use the **YouTube subtitles** panel to paste a channel `/videos` URL to enumerate its videos, or paste individual video URLs (up to 20 submitted URLs). Channel runs support up to 500 videos. AudioDS checks each video and downloads every available manual and auto-generated subtitle track as VTT. Tracks are kept separately in `data/youtube-subtitles/manual` and `data/youtube-subtitles/automatic`, with an `index.json` describing the source video and available languages. It does not download video/audio or upload subtitle files.
 
 Install the downloader in Termux if needed:
 
