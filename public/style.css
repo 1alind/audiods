@@ -222,3 +222,6 @@ footer{display:flex;justify-content:space-between;gap:12px;padding:18px 3px 35px
 .report-filter.active{background:var(--accent);border-color:var(--accent);color:var(--accent-text)}
 .report-row audio{display:block;width:100%;max-width:100%;height:42px;margin-top:10px}
 @media(max-width:520px){.report-filters{display:grid;grid-template-columns:1fr 1fr}.report-filter{width:100%;padding:9px 7px;font-size:12px}}
+
+.report-actions .mark-clean{border:1px solid #287b58;border-radius:8px;background:#174b38;color:#e8fff2;padding:9px 12px;font:inherit;font-weight:700;cursor:pointer;min-height:40px}
+.report-actions .mark-clean:disabled{opacity:.7;cursor:default}
