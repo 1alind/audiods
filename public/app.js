@@ -2,7 +2,9 @@ const $=id=>document.getElementById(id);
 let activeStem=null,pollTimer=null,autoRunning=false;
 function toast(message){const el=$("toast");el.textContent=message;el.classList.add("show");clearTimeout(toast.timer);toast.timer=setTimeout(()=>el.classList.remove("show"),2800)}
 async function api(url,options={}){const response=await fetch(url,options);const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||"Request failed");return data}
-$("refresh").addEventListener("click",refresh);\n$("dashboardRefresh").addEventListener("click",refreshDashboard);\n$("saveSpeaker").addEventListener("click",saveSpeaker);
+$("refresh").addEventListener("click",refresh);
+$("dashboardRefresh").addEventListener("click",refreshDashboard);
+$("saveSpeaker").addEventListener("click",saveSpeaker);
 $("hfDownloadBtn").addEventListener("click",downloadHuggingFace);
 $("uploadVerifiedBtn").addEventListener("click",uploadVerified);
 async function refreshHfUploadStatus(){
