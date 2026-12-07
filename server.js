@@ -1,0 +1,270 @@
+"use strict";
+
+const express = require("express");
+const multer = require("multer");
+const fs = require("node:fs/promises");
+const path = require("node:path");
+const os = require("node:os");
+const { spawn } = require("node:child_process");
+
+const ROOT = __dirname;
+const DATA = path.join(ROOT, "data");
+const INPUT = path.join(DATA, "input");
+const OUTPUT = path.join(DATA, "output");
+const PORT = Number(process.env.PORT || 8787);
+const HOST = process.env.HOST || "0.0.0.0";
+const app = express();
+
+for (const dir of [INPUT, OUTPUT, path.join(ROOT, "public")]) {
+  require("node:fs").mkdirSync(dir, { recursive: true });
+}
+
+app.disable("x-powered-by");
+app.use(express.json({ limit: "1mb" }));
+app.use(express.static(path.join(ROOT, "public"), { dotfiles: "deny" }));
+
+const storage = multer.diskStorage({
+  destination: (_req, _file, cb) => cb(null, INPUT),
+  filename: (_req, file, cb) => {
+    const original = path.basename(file.originalname).replace(/[^\p{L}\p{N}_. -]/gu, "_");
+    cb(null, original || ("upload-" + Date.now()));
+  }
+});
+const upload = multer({
+  storage,
+  limits: { fileSize: 1024 * 1024 * 1024, files: 80 },
+  fileFilter: (_req, file, cb) => {
+    if (/\.(mp3|srt)$/i.test(file.originalname)) cb(null, true);
+    else cb(new Error("Only MP3 and SRT files are accepted."));
+  }
+});
+
+function run(command, args) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, { stdio: ["ignore", "pipe", "pipe"] });
+    let stdout = "", stderr = "";
+    child.stdout.on("data", d => stdout += d);
+    child.stderr.on("data", d => stderr += d);
+    child.on("error", reject);
+    child.on("close", code => code === 0 ? resolve(stdout.trim()) : reject(new Error(stderr.trim() || command + " exited with code " + code)));
+  });
+}
+function stamp(value) {
+  const m = String(value).replace(",", ".").match(/^(?:(\d+):)?(\d{2}):(\d{2})\.(\d{3})$/);
+  return m ? Number(m[1] || 0) * 3600 + Number(m[2]) * 60 + Number(m[3]) + Number(m[4]) / 1000 : NaN;
+}
+function parseSrt(source) {
+  const blocks = source.replace(/^\uFEFF/, "").replace(/\r/g, "").trim().split(/\n\s*\n+/);
+  const cues = [];
+  for (const block of blocks) {
+    const lines = block.split("\n");
+    const i = lines.findIndex(line => /(?:\d{2}:)?\d{2}:\d{2}[,.]\d{3}\s*-->\s*(?:\d{2}:)?\d{2}:\d{2}[,.]\d{3}/.test(line));
+    if (i < 0) continue;
+    const m = lines[i].match(/((?:\d{2}:)?\d{2}:\d{2}[,.]\d{3})\s*-->\s*((?:\d{2}:)?\d{2}:\d{2}[,.]\d{3})/);
+    if (!m) continue;
+    const start = stamp(m[1]), end = stamp(m[2]);
+    const text = lines.slice(i + 1).join(" ").replace(/<[^>]*>/g, "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, " ").trim();
+    if (text && Number.isFinite(start) && Number.isFinite(end) && end > start) cues.push({ start, end, text });
+  }
+  if (!cues.length) throw new Error("No valid subtitle cues found in the SRT file.");
+  return cues.sort((a, b) => a.start - b.start);
+}
+function safeName(value) {
+  return path.basename(value).replace(/[^\p{L}\p{N}_. -]/gu, "_").replace(/\.+$/g, "") || "recording";
+}
+function stemOf(file) { return path.basename(file, path.extname(file)); }
+function inputFile(name) { return path.join(INPUT, safeName(name)); }
+function outputDir(stem) { return path.join(OUTPUT, safeName(stem)); }
+async function readJson(file, fallback) {
+  try { return JSON.parse(await fs.readFile(file, "utf8")); } catch { return fallback; }
+}
+async function writeJson(file, data) {
+  await fs.writeFile(file, JSON.stringify(data, null, 2) + "\n");
+}
+async function getDuration(file) {
+  const raw = await run("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", file]);
+  const duration = Number(raw);
+  if (!Number.isFinite(duration) || duration <= 0) throw new Error("Unable to read audio duration.");
+  return duration;
+}
+async function makeWav(source, target, start, end) {
+  const temp = target + ".tmp.wav";
+  await fs.rm(temp, { force: true });
+  try {
+    await run("ffmpeg", [
+      "-hide_banner", "-loglevel", "error", "-y",
+      "-ss", start.toFixed(3), "-i", source,
+      "-t", (end - start).toFixed(3),
+      "-map", "0:a:0", "-vn", "-sn", "-dn",
+      "-ac", "1", "-ar", "24000", "-c:a", "pcm_s16le",
+      "-map_metadata", "-1", "-f", "wav", temp
+    ]);
+    await fs.rename(temp, target);
+  } catch (error) {
+    await fs.rm(temp, { force: true });
+    throw error;
+  }
+}
+function csv(value) { return '"' + String(value ?? "").replace(/"/g, '""') + '"'; }
+
+async function allManifests() {
+  const dirs = await fs.readdir(OUTPUT, { withFileTypes: true }).catch(() => []);
+  const items = [];
+  for (const dir of dirs) {
+    if (!dir.isDirectory()) continue;
+    const file = path.join(OUTPUT, dir.name, "segments.json");
+    const data = await readJson(file, null);
+    if (data) items.push({ file, data });
+  }
+  return items;
+}
+async function buildMetadata() {
+  const rows = [["file_name", "text", "speaker_id", "source_file", "start", "end", "duration", "sample_rate", "channels"]];
+  for (const item of await allManifests()) {
+    for (const segment of item.data.segments || []) {
+      if (segment.state !== "verified") continue;
+      rows.push([
+        path.relative(OUTPUT, path.join(path.dirname(item.file), segment.wav)).split(path.sep).join("/"),
+        segment.text, item.data.speaker_id || "speaker_01", item.data.source,
+        Number(segment.start).toFixed(3), Number(segment.end).toFixed(3),
+        (Number(segment.end) - Number(segment.start)).toFixed(3), 24000, 1
+      ]);
+    }
+  }
+  await fs.writeFile(path.join(OUTPUT, "metadata.csv"), rows.map(row => row.map(csv).join(",")).join("\n") + "\n");
+  return rows.length - 1;
+}
+async function listJobs() {
+  const names = await fs.readdir(INPUT).catch(() => []);
+  const mp3s = names.filter(name => /\.mp3$/i.test(name));
+  const srts = new Set(names.filter(name => /\.srt$/i.test(name)).map(name => stemOf(name).toLocaleLowerCase()));
+  const jobs = [];
+  for (const audio of mp3s) {
+    const stem = stemOf(audio);
+    const srt = names.find(name => /\.srt$/i.test(name) && stemOf(name).toLocaleLowerCase() === stem.toLocaleLowerCase());
+    const manifest = await readJson(path.join(outputDir(stem), "segments.json"), null);
+    const segments = manifest?.segments || [];
+    jobs.push({
+      stem, audio, srt: srt || null, ready: srts.has(stem.toLocaleLowerCase()),
+      count: segments.length,
+      verified: segments.filter(s => s.state === "verified").length,
+      pending: segments.filter(s => s.state !== "verified").length,
+      processed: segments.length > 0
+    });
+  }
+  return jobs.sort((a, b) => a.audio.localeCompare(b.audio));
+}
+
+app.get("/api/status", async (_req, res) => {
+  res.json({ ok: true, jobs: await listJobs(), metadata: "/api/metadata.csv" });
+});
+app.post("/api/upload", (req, res) => {
+  upload.array("files", 80)(req, res, error => {
+    if (error) return res.status(400).json({ error: error.message });
+    res.json({ uploaded: (req.files || []).map(file => file.originalname), jobs: listJobs() });
+  });
+});
+app.post("/api/process/:stem", async (req, res) => {
+  const stem = safeName(req.params.stem);
+  const jobs = await listJobs();
+  const job = jobs.find(item => item.stem === stem);
+  if (!job || !job.srt) return res.status(404).json({ error: "Matching MP3 and SRT pair not found." });
+  try {
+    const source = inputFile(job.audio);
+    const subtitle = inputFile(job.srt);
+    const cues = parseSrt(await fs.readFile(subtitle, "utf8"));
+    const duration = await getDuration(source);
+    const dir = outputDir(stem);
+    await fs.mkdir(dir, { recursive: true });
+    const manifestPath = path.join(dir, "segments.json");
+    const old = await readJson(manifestPath, { segments: [] });
+    const previous = new Map((old.segments || []).map(s => [s.id, s]));
+    const segments = [];
+    let created = 0, reused = 0, skipped = 0;
+    for (let i = 0; i < cues.length; i++) {
+      const cue = cues[i], id = String(i + 1).padStart(5, "0"), wav = id + ".wav", target = path.join(dir, wav);
+      if (cue.end > duration + 0.15) { skipped++; continue; }
+      const prev = previous.get(id);
+      const same = prev && prev.text === cue.text && Math.abs(prev.start - cue.start) < 0.001 && Math.abs(prev.end - cue.end) < 0.001;
+      const exists = await fs.stat(target).then(s => s.isFile()).catch(() => false);
+      if (!exists || !same) {
+        await makeWav(source, target, cue.start, cue.end);
+        created++;
+      } else reused++;
+      segments.push({ id, wav, start: cue.start, end: cue.end, text: cue.text, state: same ? prev.state : "pending" });
+    }
+    await writeJson(manifestPath, {
+      source: job.audio, speaker_id: req.body?.speaker_id || old.speaker_id || "speaker_01",
+      sample_rate: 24000, channels: 1, updated: new Date().toISOString(), segments
+    });
+    const verified = await buildMetadata();
+    res.json({ ok: true, stem, total: segments.length, created, reused, skipped, verified });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+app.get("/api/clips/:stem", async (req, res) => {
+  const file = path.join(outputDir(req.params.stem), "segments.json");
+  const data = await readJson(file, null);
+  if (!data) return res.status(404).json({ error: "No processed clips yet." });
+  res.json(data);
+});
+app.get("/api/wav/:stem/:file", (req, res) => {
+  const stem = safeName(req.params.stem), file = path.basename(req.params.file);
+  if (!/^\d{5}\.wav$/.test(file)) return res.sendStatus(400);
+  res.sendFile(path.join(outputDir(stem), file), error => { if (error && !res.headersSent) res.sendStatus(404); });
+});
+app.patch("/api/clips/:stem/:id", async (req, res) => {
+  const state = req.body?.state;
+  if (!["verified", "pending"].includes(state)) return res.status(400).json({ error: "Invalid review state." });
+  const file = path.join(outputDir(req.params.stem), "segments.json");
+  const data = await readJson(file, null);
+  if (!data) return res.sendStatus(404);
+  const segment = (data.segments || []).find(s => s.id === req.params.id);
+  if (!segment) return res.sendStatus(404);
+  segment.state = state;
+  data.updated = new Date().toISOString();
+  await writeJson(file, data);
+  const verified = await buildMetadata();
+  res.json({ ok: true, state, verified });
+});
+app.get("/api/metadata.csv", async (_req, res) => {
+  await buildMetadata();
+  res.download(path.join(OUTPUT, "metadata.csv"));
+});
+app.get("/api/wifi", (_req, res) => res.json({ port: PORT, addresses: lanAddresses() }));
+
+function lanAddresses() {
+  const found = [];
+  for (const list of Object.values(os.networkInterfaces())) {
+    for (const item of list || []) {
+      if (item.family === "IPv4" && !item.internal) found.push(item.address);
+    }
+  }
+  return [...new Set(found)];
+}
+app.use((error, _req, res, _next) => {
+  console.error(error);
+  res.status(500).json({ error: error.message || "Server error" });
+});
+
+async function main() {
+  await fs.mkdir(INPUT, { recursive: true });
+  await fs.mkdir(OUTPUT, { recursive: true });
+  try {
+    await run("ffmpeg", ["-version"]);
+    await run("ffprobe", ["-version"]);
+  } catch {
+    console.error("FFmpeg is required. Install it with: pkg install ffmpeg");
+    process.exit(1);
+  }
+  app.listen(PORT, HOST, () => {
+    console.log("\nAudioDS is running.");
+    console.log("On this phone: http://127.0.0.1:" + PORT);
+    for (const address of lanAddresses()) console.log("On same Wi-Fi: http://" + address + ":" + PORT);
+    console.log("\nInput:  " + INPUT);
+    console.log("Output: " + OUTPUT);
+    console.log("Keep Termux open while using the website. Press Ctrl+C to stop.\n");
+  });
+}
+main();
