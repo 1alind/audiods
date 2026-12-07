@@ -82,6 +82,7 @@ async function matchYoutubeSubtitles(){
         card.append(stats);
         if(diff.timing){const timing=document.createElement("small");const offset=diff.timing.medianOffset;timing.className="diff-timing";timing.textContent="Median subtitle timing offset: "+(offset>0?"+":"")+offset.toFixed(2)+"s (YouTube vs SRT, "+diff.timing.samples+" matched words)";card.append(timing)}
         const legend=document.createElement("div");legend.className="diff-legend";legend.textContent="Red = only in SRT · Green = only in YouTube";card.append(legend);
+        const comparison=document.createElement("div");comparison.className="diff-comparison";
         for(const side of ["srt","youtube"]){
           const section=document.createElement("section");section.className="diff-side";
           const heading=document.createElement("strong");heading.textContent=side==="srt"?"Original SRT":"YouTube VTT";section.append(heading);
@@ -92,8 +93,9 @@ async function matchYoutubeSubtitles(){
             const span=document.createElement("span");span.className=run.type==="same"?"diff-word":run.type==="removed"?"diff-word removed":"diff-word added";
             span.textContent=run.words.join(" ")+" ";text.append(span);
           }
-          section.append(text);card.append(section);
+          section.append(text);comparison.append(section);
         }
+        card.append(comparison);
       }else if(diff){const note=document.createElement("small");note.textContent=diff.reason||"Text diff unavailable.";card.append(note)}
       box.append(card);
     }
