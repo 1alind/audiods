@@ -37,6 +37,8 @@ For each recording:
 - Delete an unwanted clip without touching the original MP3/SRT.
 - Restore recently deleted clips from the recording's deleted-clips list.
 - Set a speaker ID and language code (for example `speaker_01` and `kmr`, `ar`, or `en`).
+- Inspect a generated waveform for every clip.
+- Run the dataset validator before exporting. It checks WAV presence, duration/timestamp agreement, 24 kHz mono format, empty transcripts, unassigned language, and duplicate text.
 
 Quality checks are advisory. They do not automatically reject or delete clips. Always listen to the audio before accepting a transcript.
 
