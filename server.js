@@ -611,6 +611,31 @@ app.delete("/api/clips/:stem/:id/permanent", async (req, res) => {
     res.json({ ok: true, deleted: id, verified });
   } catch (error) { res.status(500).json({ error: error.message || "Unable to permanently delete clip." }); }
 });
+app.post("/api/clips/:stem/:id/preview", async (req, res) => {
+  let previewFile = "";
+  try {
+    const stem = safeName(req.params.stem), id = String(req.params.id || "");
+    if (!/^\\d{5}$/.test(id)) return res.status(400).json({ error: "Invalid clip ID." });
+    const data = await readJson(path.join(outputDir(stem), "segments.json"), null);
+    if (!data) return res.status(404).json({ error: "Recording not found." });
+    const pending = (data.segments || []).find(item => item.id === id);
+    const archived = pending ? null : (await readVerified()).clips.find(item => item.stem === stem && item.id === id);
+    if (!pending && !archived) return res.status(404).json({ error: "Clip not found." });
+    const start = Number(req.body?.start), end = Number(req.body?.end);
+    if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start) return res.status(400).json({ error: "Enter valid times. End must be after start." });
+    const source = inputFile(data.source);
+    const duration = await getDuration(source);
+    if (end > duration) return res.status(400).json({ error: "End time exceeds audio duration (" + duration.toFixed(2) + " seconds)." });
+    previewFile = path.join(os.tmpdir(), "audiods-preview-" + process.pid + "-" + Date.now() + "-" + Math.random().toString(36).slice(2) + ".wav");
+    await makeWav(source, previewFile, start, end);
+    res.setHeader("Content-Type", "audio/wav");
+    res.setHeader("Cache-Control", "no-store");
+    res.sendFile(previewFile, error => { fs.rm(previewFile, { force: true }).catch(() => {}); if (error && !res.headersSent) res.sendStatus(500); });
+  } catch (error) {
+    if (previewFile) await fs.rm(previewFile, { force: true }).catch(() => {});
+    if (!res.headersSent) res.status(500).json({ error: error.message || "Unable to generate preview." });
+  }
+});
 app.patch("/api/clips/:stem/:id/edit", async (req, res) => {
   try {
     const stem = safeName(req.params.stem), id = String(req.params.id || "");
