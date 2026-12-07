@@ -502,8 +502,10 @@ app.post("/api/auto-check/run",(_req,res)=>{
 
 app.post("/api/auto-check/:stem/:id/mark-clean", async (req, res) => {
   try {
-    const stem=safeName(req.params.stem),id=String(req.params.id||"");
-    if(!/^\d{5}$/.test(id))return res.status(400).json({error:"Invalid clip ID."});
+    const stem=safeName(req.params.stem);
+    const rawId=String(req.params.id||"").replace(/\.wav$/i,"");
+    if(!/^\d{1,5}$/.test(rawId))return res.status(400).json({error:"Invalid clip ID."});
+    const id=rawId.padStart(5,"0");
     const key=verifiedKey(stem,id),store=await readAutoChecks(),check=store.clips[key];
     if(!check)return res.status(404).json({error:"Run the automatic check for this clip first."});
     const manifest=await readJson(path.join(outputDir(stem),"segments.json"),null);
