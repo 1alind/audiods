@@ -77,7 +77,16 @@ async function writeJson(file, data) {
   await fs.writeFile(temp, JSON.stringify(data, null, 2) + "\n");
   await fs.rename(temp, file);
 }
-async function readVerified() { return readJson(VERIFIED_FILE, { version: 1, clips: [] }); }
+async function readVerified() {
+  try {
+    const data = JSON.parse(await fs.readFile(VERIFIED_FILE, "utf8"));
+    if (!data || !Array.isArray(data.clips)) throw new Error("Verified archive is invalid: " + VERIFIED_FILE);
+    return data;
+  } catch (error) {
+    if (error.code === "ENOENT") return { version: 1, clips: [] };
+    throw error;
+  }
+}
 async function writeVerified(data) { await writeJson(VERIFIED_FILE, data); }
 function verifiedKey(stem, id) { return safeName(stem) + "/" + String(id); }
 async function verifiedForStem(stem) { const archive = await readVerified(); return archive.clips.filter(item => item.stem === safeName(stem)); }
