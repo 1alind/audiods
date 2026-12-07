@@ -6,10 +6,11 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "check": "node --check server.js && node --check public/app.js"
+    "check": "node --check server.js && node --check public/app.js && node --check lib/auto-check.js"
   },
   "dependencies": {
     "express": "^5.1.0",
-    "@huggingface/hub": "2.18.1"
+    "@huggingface/hub": "2.18.1",
+    "onnxruntime-web": "1.22.0"
   }
 }
