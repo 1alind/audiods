@@ -265,12 +265,13 @@ async function listJobs() {
     const srt = names.find(name => /\.srt$/i.test(name) && stemOf(name).toLocaleLowerCase() === stem.toLocaleLowerCase());
     const manifest = await readJson(path.join(outputDir(stem), "segments.json"), null);
     const segments = manifest?.segments || [];
+    const archived = await verifiedForStem(stem);
     jobs.push({
       stem, audio, srt: srt || null, ready: srts.has(stem.toLocaleLowerCase()),
-      count: segments.length + (await verifiedForStem(stem)).length,
-      verified: (await verifiedForStem(stem)).length,
+      count: segments.length + archived.length,
+      verified: archived.length,
       pending: segments.length,
-      processed: segments.length > 0
+      processed: !!manifest
     });
   }
   return jobs.sort((a, b) => a.audio.localeCompare(b.audio));
