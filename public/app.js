@@ -8,6 +8,7 @@ $("hfDownloadBtn").addEventListener("click",downloadHuggingFace);
 $("uploadVerifiedBtn").addEventListener("click",uploadVerified);
 $("startReview").addEventListener("click",()=>startReview());
 $("reviewSave").addEventListener("click",saveCurrentReview);
+$("reviewPreview").addEventListener("click",previewCurrentReview);
 $("reviewDelete").addEventListener("click",deleteCurrentReview);
 $("reviewSkip").addEventListener("click",skipCurrentReview);
 async function refreshHfUploadStatus(){
@@ -76,7 +77,7 @@ function renderJobs(jobs){
   $("startReview").disabled=!pending;
 }
 function reviewBusy(busy){
-  ["reviewSave","reviewDelete","reviewSkip"].forEach(id=>$(id).disabled=busy);
+  ["reviewSave","reviewDelete","reviewSkip","reviewPreview"].forEach(id=>$(id).disabled=busy);
 }
 async function startReview(){
   reviewCursor="";reviewSeen=0;reviewSkipped=0;reviewInitialTotal=0;
@@ -129,6 +130,30 @@ async function advanceReview(action){
   currentReview=null;
   await loadNextReview();
   refresh();refreshDashboard();refreshHfUploadStatus();
+}
+async function previewCurrentReview(){
+  if(!currentReview)return;
+  const button=$("reviewPreview");
+  reviewBusy(true);button.textContent="Regenerating…";
+  try{
+    const clip=currentReview,seg=clip.segment;
+    const start=Number($("reviewStart").value),end=Number($("reviewEnd").value),text=$("reviewText").value.trim();
+    if(!Number.isFinite(start)||!Number.isFinite(end)||start<0||end<=start)throw new Error("Enter valid start and end times.");
+    if(!text)throw new Error("Transcript cannot be empty.");
+    if(start!==Number(seg.start)||end!==Number(seg.end)||text!==seg.text){
+      const result=await api("/api/clips/"+encodeURIComponent(clip.stem)+"/"+clip.id+"/edit",{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({start,end,text})});
+      currentReview.segment=result.segment;
+      currentReview.updated=result.updated||String(Date.now());
+      $("reviewAudio").src="/api/wav/"+encodeURIComponent(clip.stem)+"/"+encodeURIComponent(result.segment.wav)+"?v="+Date.now();
+      $("reviewAudio").load();
+      toast("New WAV generated. Listen and save when ready.");
+    }else{
+      $("reviewAudio").currentTime=0;
+      toast("No timing or text changes to regenerate.");
+    }
+    await $("reviewAudio").play().catch(()=>{});
+  }catch(e){toast(e.message)}
+  finally{reviewBusy(false);button.textContent="Regenerate & preview"}
 }
 async function saveCurrentReview(){
   if(!currentReview)return;
