@@ -471,9 +471,12 @@ app.patch("/api/recordings/:stem/speaker", async (req, res) => {
   const file = path.join(outputDir(stem), "segments.json");
   const data = await readJson(file, null);
   if (!data) return res.status(404).json({ error: "Recording not found." });
-  const speaker = String(req.body?.speaker_id || "").trim();\n  const language = String(req.body?.language || "und").trim();
+  const speaker = String(req.body?.speaker_id || "").trim();
+  const language = String(req.body?.language || "und").trim();
   if (!/^[\p{L}\p{N}_-]{1,64}$/u.test(speaker)) return res.status(400).json({ error: "Speaker ID may contain letters, numbers, _ and - (1-64 characters)." });
+  if (!/^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/i.test(language)) return res.status(400).json({ error: "Use a language code such as ar, en, kmr or ar-IQ." });
   data.speaker_id = speaker;
+  data.language = language;
   data.updated = new Date().toISOString();
   await writeJson(file, data);
   await buildMetadata();
