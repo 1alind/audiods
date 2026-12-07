@@ -5,7 +5,8 @@
   "description": "Local Wi-Fi MP3 and SRT dataset preparation studio for Termux",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "check": "node --check server.js && node --check public/app.js"
   },
   "dependencies": {
     "express": "^5.1.0",
