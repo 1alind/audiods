@@ -28,6 +28,10 @@ const app = express();
 let autoTask = { running: false, phase: "idle", percent: 0, message: "Ready", current: "", done: 0, total: 0, error: null, updated: Date.now() };
 let localCheckTask = { running:false, phase:"idle", percent:0, message:"Ready", done:0, total:0, current:"", error:null, updated:Date.now() };
 let youtubeSubtitleTask = { running:false, phase:"idle", percent:0, message:"Ready", done:0, total:0, current:"", results:[], error:null, updated:Date.now() };
+let updateTask = { state:"waiting", message:"Automatic updates enabled", checkedAt:null, updatedAt:null, error:null };
+let updateRunning = false;
+let serverInstance = null;
+
 function setAuto(patch) { autoTask = { ...autoTask, ...patch, updated: Date.now() }; }
 
 for (const dir of [INPUT, OUTPUT, path.join(ROOT, "public")]) {
@@ -816,6 +820,59 @@ app.get("/api/metadata.csv", async (_req, res) => {
 });
 app.get("/api/wifi", (_req, res) => res.json({ port: PORT, addresses: lanAddresses() }));
 
+app.get("/api/update/status", (_req,res) => res.json(updateTask));
+async function checkForUpdates() {
+  if (updateRunning) return;
+  updateRunning = true;
+  updateTask = { ...updateTask, state:"checking", message:"Checking GitHub for updates…", error:null };
+  try {
+    if ((await run("git",["rev-parse","--is-inside-work-tree"])).trim() !== "true") throw new Error("This folder is not a Git repository.");
+    const upstream = await run("git",["rev-parse","--abbrev-ref","--symbolic-full-name","@{u}"]);
+    const split = upstream.split("/");
+    if (split.length < 2) throw new Error("Could not identify the GitHub upstream branch.");
+    const remote = split.shift(), remoteBranch = split.join("/");
+    const dirty = await run("git",["status","--porcelain"]);
+    if (dirty) throw new Error("Local files have changes. Automatic update paused to protect them.");
+    await run("git",["fetch",remote,remoteBranch]);
+    const ahead = Number(await run("git",["rev-list","--count","HEAD.."+upstream]));
+    if (!ahead) {
+      updateTask = { state:"current", message:"AudioDS is up to date", checkedAt:new Date().toISOString(), updatedAt:updateTask.updatedAt, error:null };
+      return;
+    }
+    if (autoTask.running || localCheckTask.running || youtubeSubtitleTask.running) {
+      updateTask = { ...updateTask, state:"pending", message:"An AudioDS task is running. Update will wait until it finishes.", checkedAt:new Date().toISOString() };
+      return;
+    }
+    const beforePackage = await fs.readFile(path.join(ROOT,"package.json"),"utf8").catch(()=>"");
+    await run("git",["pull","--ff-only",remote,remoteBranch]);
+    const afterPackage = await fs.readFile(path.join(ROOT,"package.json"),"utf8").catch(()=>"");
+    if (beforePackage !== afterPackage) {
+      updateTask = { ...updateTask, state:"installing", message:"Installing updated dependencies…" };
+      await run("npm",["install","--no-save","--package-lock=false","--no-audit","--no-fund"]);
+    }
+    updateTask = { state:"restarting", message:"Update installed. Restarting AudioDS…", checkedAt:new Date().toISOString(), updatedAt:new Date().toISOString(), error:null };
+    if (serverInstance) serverInstance.close(() => {
+      try {
+        const child = spawn(process.execPath,[path.join(ROOT,"server.js")],{cwd:ROOT,stdio:"inherit",env:{...process.env,AUDIODS_UPDATED_CHILD:"1"}});
+        child.once("spawn",()=>process.exit(0));
+        child.once("error",error=>{
+          console.error("AudioDS restart failed:",error);
+          serverInstance=app.listen(PORT,HOST);
+          updateTask={...updateTask,state:"error",message:"Update installed, but restart failed.",error:error.message};
+        });
+      } catch(error) {
+        console.error("AudioDS restart failed:",error);
+        serverInstance=app.listen(PORT,HOST);
+        updateTask={...updateTask,state:"error",message:"Update installed, but restart failed.",error:error.message};
+      }
+    });
+  } catch(error) {
+    updateTask = { ...updateTask, state:"error", message:"Automatic update paused", checkedAt:new Date().toISOString(), error:error.message || String(error) };
+    console.error("AudioDS auto-update:",error.message || error);
+  } finally { updateRunning = false; }
+}
+
+
 function lanAddresses() {
   const found = [];
   for (const list of Object.values(os.networkInterfaces())) {
@@ -1039,11 +1096,15 @@ async function main() {
     console.error("FFmpeg is required. Install it with: pkg install ffmpeg");
     process.exit(1);
   }
-  app.listen(PORT, HOST, () => {
+  serverInstance = app.listen(PORT, HOST, () => {
     console.log("\nAudioDS is running.");
     console.log("On this phone: http://127.0.0.1:" + PORT);
     for (const address of lanAddresses()) console.log("On same Wi-Fi: http://" + address + ":" + PORT);
     console.log("\nInput:  " + INPUT);
+    console.log("Automatic GitHub updates: enabled (checks every 10 minutes).");
+    setTimeout(checkForUpdates, 45000);
+    setInterval(checkForUpdates, 10 * 60 * 1000);
+
     console.log("Output: " + OUTPUT);
     console.log("Keep Termux open while using the website. Press Ctrl+C to stop.\n");
   });
