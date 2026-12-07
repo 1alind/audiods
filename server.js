@@ -6,6 +6,8 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const os = require("node:os");
 const { spawn } = require("node:child_process");
+const { pipeline } = require("node:stream/promises");
+const { Readable } = require("node:stream");
 
 const ROOT = __dirname;
 const DATA = path.join(ROOT, "data");
@@ -13,6 +15,10 @@ const INPUT = path.join(DATA, "input");
 const OUTPUT = path.join(DATA, "output");
 const PORT = Number(process.env.PORT || 8787);
 const HOST = process.env.HOST || "0.0.0.0";
+const HF_REPO = "nobies/myaudio";
+const HF_PATH = "original_audio";
+const HF_REVISION = "main";
+const HF_API = `https://huggingface.co/api/datasets/${HF_REPO}/tree/${HF_REVISION}/${HF_PATH}?recursive=true&expand=false&limit=1000`;
 const app = express();
 
 for (const dir of [INPUT, OUTPUT, path.join(ROOT, "public")]) {
@@ -107,6 +113,47 @@ async function makeWav(source, target, start, end) {
 }
 function csv(value) { return '"' + String(value ?? "").replace(/"/g, '""') + '"'; }
 
+
+async function getHuggingFaceFiles() {
+  const response = await fetch(HF_API, { headers: { "User-Agent": "AudioDS-Termux/1.0" } });
+  if (!response.ok) throw new Error("Hugging Face list failed: HTTP " + response.status);
+  const entries = await response.json();
+  if (!Array.isArray(entries)) throw new Error("Unexpected Hugging Face file list.");
+  const files = entries.filter(item =>
+    item.type === "file" &&
+    typeof item.path === "string" &&
+    item.path.startsWith(HF_PATH + "/") &&
+    /\.(mp3|srt)$/i.test(item.path)
+  );
+  const seen = new Set();
+  return files.map(item => {
+    const name = path.basename(item.path);
+    if (!name || name === "." || name === ".." || seen.has(name)) {
+      throw new Error("Duplicate or unsafe filename in Hugging Face folder: " + name);
+    }
+    seen.add(name);
+    return { path: item.path, name, size: Number(item.size || 0) };
+  });
+}
+async function downloadHuggingFaceFile(file) {
+  const target = inputFile(file.name);
+  const temp = target + ".download";
+  const url = "https://huggingface.co/datasets/" + HF_REPO + "/resolve/" + HF_REVISION + "/" +
+    file.path.split("/").map(encodeURIComponent).join("/") + "?download=true";
+  const response = await fetch(url, { redirect: "follow", headers: { "User-Agent": "AudioDS-Termux/1.0" } });
+  if (!response.ok || !response.body) throw new Error(file.name + ": download failed (HTTP " + response.status + ")");
+  try {
+    await pipeline(Readable.fromWeb(response.body), require("node:fs").createWriteStream(temp));
+    const stat = await fs.stat(temp);
+    if (file.size && stat.size !== file.size) throw new Error(file.name + ": size mismatch after download.");
+    await fs.rename(temp, target);
+    return stat.size;
+  } catch (error) {
+    await fs.rm(temp, { force: true });
+    throw error;
+  }
+}
+
 async function allManifests() {
   const dirs = await fs.readdir(OUTPUT, { withFileTypes: true }).catch(() => []);
   const items = [];
@@ -154,6 +201,40 @@ async function listJobs() {
   }
   return jobs.sort((a, b) => a.audio.localeCompare(b.audio));
 }
+
+
+app.get("/api/hf/files", async (_req, res) => {
+  try {
+    const files = await getHuggingFaceFiles();
+    const local = await Promise.all(files.map(async file => {
+      const stat = await fs.stat(inputFile(file.name)).catch(() => null);
+      return { ...file, downloaded: !!stat && (!file.size || stat.size === file.size) };
+    }));
+    res.json({ repo: HF_REPO, folder: HF_PATH, total: files.length, downloaded: local.filter(f => f.downloaded).length, files: local });
+  } catch (error) {
+    res.status(502).json({ error: error.message });
+  }
+});
+app.post("/api/hf/download", async (_req, res) => {
+  try {
+    const files = await getHuggingFaceFiles();
+    if (!files.length) return res.status(404).json({ error: "No MP3 or SRT files found in the Hugging Face folder." });
+    const downloaded = [], skipped = [];
+    for (const file of files) {
+      const target = inputFile(file.name);
+      const stat = await fs.stat(target).catch(() => null);
+      if (stat && file.size && stat.size === file.size) {
+        skipped.push(file.name);
+        continue;
+      }
+      await downloadHuggingFaceFile(file);
+      downloaded.push(file.name);
+    }
+    res.json({ ok: true, downloaded, skipped, jobs: await listJobs() });
+  } catch (error) {
+    res.status(502).json({ error: error.message });
+  }
+});
 
 app.get("/api/status", async (_req, res) => {
   res.json({ ok: true, jobs: await listJobs(), metadata: "/api/metadata.csv" });
