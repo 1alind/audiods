@@ -22,11 +22,15 @@
   <section class="panel hf-panel">
     <div class="section-head"><div><span class="step">HF</span><h2>Hugging Face source</h2></div><span id="hfCount" class="muted">Checking…</span></div>
     <p class="muted hf-description">Public dataset · nobies/myaudio / original_audio</p>
-    <div class="upload-actions"><span id="hfStatus" class="muted">Download source MP3 and SRT files directly to this phone.</span><button id="hfDownloadBtn" class="primary">Download to device</button></div>
+    <div class="upload-actions"><span id="hfStatus" class="muted">Download source MP3 and SRT files directly to this phone.</span><button id="hfDownloadBtn" class="primary">Download &amp; process all</button></div>
+  <div id="autoProgress" class="progress-wrap" hidden aria-live="polite">
+      <div class="progress-meta"><strong id="progressStage">Preparing…</strong><span id="progressPercent">0%</span></div>
+      <div class="progress-track" role="progressbar" aria-label="Dataset preparation progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progressBar"><div id="progressFill" class="progress-fill"></div></div>
+      <p id="progressMessage" class="muted">Starting…</p>
+    </div>
   </section>
 
   <section class="panel">
-
     <div class="section-head"><div><span class="step">02</span><h2>Processing queue</h2></div><button id="refresh" class="quiet">Refresh ↻</button></div>
     <div id="jobs" class="jobs"><div class="empty">No recordings yet. Download the dataset from Hugging Face above.</div></div>
   </section>
