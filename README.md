@@ -41,6 +41,14 @@ To restrict access to the phone itself instead of the LAN:
 
     HOST=127.0.0.1 npm start
 
+## Download source files from Hugging Face
+
+The website includes a **Download to device** button connected to the public dataset folder:
+
+    https://huggingface.co/datasets/nobies/myaudio/tree/main/original_audio
+
+AudioDS lists the folder contents and downloads matching MP3 and SRT files directly into `data/input` on the phone. Files with the same name and size are skipped. Downloaded files then appear in the normal processing queue. No Hugging Face token is required for this public dataset.
+
 ## What it does
 
 - Upload MP3 and SRT files through the website.
