@@ -368,7 +368,7 @@ app.get("/api/wav/:stem/:file", (req, res) => {
 app.get("/api/waveform/:stem/:file", async (req,res) => {
   try {
     const stem=safeName(req.params.stem), file=path.basename(req.params.file);
-    if (!/^\d{5}\\.wav$/.test(file)) return res.status(400).json({error:"Invalid clip file."});
+    if (!/^\d{5}\.wav$/.test(file)) return res.status(400).json({error:"Invalid clip file."});
     const target=path.join(outputDir(stem),file);
     const child=spawn("ffmpeg",["-hide_banner","-loglevel","error","-i",target,"-f","s16le","-acodec","pcm_s16le","-ac","1","-ar","8000","pipe:1"],{stdio:["ignore","pipe","pipe"]});
     const chunks=[];let error="";
@@ -381,7 +381,7 @@ app.get("/api/waveform/:stem/:file", async (req,res) => {
     res.json({peaks,duration:samples/8000});
   } catch(error){res.status(500).json({error:error.message||"Waveform generation failed."});}
 });
-\napp.delete("/api/clips/:stem/:id", async (req, res) => {
+app.delete("/api/clips/:stem/:id", async (req, res) => {
   try {
     const stem = safeName(req.params.stem);
     if (!/^\d{5}$/.test(req.params.id)) return res.status(400).json({ error: "Invalid clip ID." });
@@ -541,7 +541,7 @@ app.get("/api/validate", async (_req,res) => {
         if(!String(segment.text||"").trim()) issues.push({stem,id:segment.id,level:"error",message:"Transcript is empty."});
         if(!data.speaker_id) issues.push({stem,id:segment.id,level:"warning",message:"Speaker ID is missing."});
         if(!data.language||data.language==="und") issues.push({stem,id:segment.id,level:"warning",message:"Language code is not assigned."});
-        const normalized=String(segment.text||"").normalize("NFKC").toLocaleLowerCase().replace(/[\\s\\p{P}]+/gu," ").trim();
+        const normalized=String(segment.text||"").normalize("NFKC").toLocaleLowerCase() .replace(/[\s\p{P}]+/gu," ").trim();
         if(normalized){if(seenText.has(normalized))issues.push({stem,id:segment.id,level:"warning",message:"Transcript duplicates "+seenText.get(normalized)+"."});else seenText.set(normalized,stem+" #"+segment.id);}
         try{
           const duration=await getDuration(file),expected=Number(segment.end)-Number(segment.start);
@@ -555,7 +555,7 @@ app.get("/api/validate", async (_req,res) => {
     res.json({ok:issues.every(x=>x.level!=="error"),verified,checked,issues,total_seconds:Number(totalSeconds.toFixed(2)),errors:issues.filter(x=>x.level==="error").length,warnings:issues.filter(x=>x.level==="warning").length});
   }catch(error){res.status(500).json({error:error.message||"Dataset validation failed."});}
 });
-\napp.get("/api/metadata.csv", async (_req, res) => {
+app.get("/api/metadata.csv", async (_req, res) => {
   await buildMetadata();
   res.download(path.join(OUTPUT, "metadata.csv"));
 });
