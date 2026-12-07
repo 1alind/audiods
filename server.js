@@ -525,6 +525,36 @@ app.get("/api/dashboard", async (_req,res) => {
   }
   res.json({recordings:items.length,clips,verified,pending,deleted,speakers:speakers.size,verified_seconds:Number(seconds.toFixed(2)),verified_hours:Number((seconds/3600).toFixed(2))});
 });
+\n
+app.get("/api/validate", async (_req,res) => {
+  try {
+    const issues=[], seenText=new Map();let checked=0,verified=0,totalSeconds=0;
+    for(const item of await allManifests()){
+      const data=item.data,stem=path.basename(path.dirname(item.file));
+      for(const segment of data.segments||[]){
+        if(segment.state!=="verified") continue;
+        verified++;
+        const file=path.join(path.dirname(item.file),path.basename(segment.wav));
+        const exists=await fs.stat(file).then(x=>x.isFile()).catch(()=>false);
+        if(!exists){issues.push({stem,id:segment.id,level:"error",message:"Verified WAV file is missing."});continue;}
+        checked++;
+        if(!String(segment.text||"").trim()) issues.push({stem,id:segment.id,level:"error",message:"Transcript is empty."});
+        if(!data.speaker_id) issues.push({stem,id:segment.id,level:"warning",message:"Speaker ID is missing."});
+        if(!data.language||data.language==="und") issues.push({stem,id:segment.id,level:"warning",message:"Language code is not assigned."});
+        const normalized=String(segment.text||"").normalize("NFKC").toLocaleLowerCase().replace(/[\\s\\p{P}]+/gu," ").trim();
+        if(normalized){if(seenText.has(normalized))issues.push({stem,id:segment.id,level:"warning",message:"Transcript duplicates "+seenText.get(normalized)+"."});else seenText.set(normalized,stem+" #"+segment.id);}
+        try{
+          const duration=await getDuration(file),expected=Number(segment.end)-Number(segment.start);
+          totalSeconds+=duration;
+          if(Math.abs(duration-expected)>0.15)issues.push({stem,id:segment.id,level:"error",message:"WAV duration does not match stored timestamps."});
+          const probe=await run("ffprobe",["-v","error","-select_streams","a:0","-show_entries","stream=sample_rate,channels","-of","csv=p=0",file]);
+          if(!/^24000,1$/.test(probe.trim()))issues.push({stem,id:segment.id,level:"error",message:"Expected 24000 Hz mono audio; found "+probe.trim()+"."});
+        }catch(error){issues.push({stem,id:segment.id,level:"error",message:"Audio validation failed: "+error.message});}
+      }
+    }
+    res.json({ok:issues.every(x=>x.level!=="error"),verified,checked,issues,total_seconds:Number(totalSeconds.toFixed(2)),errors:issues.filter(x=>x.level==="error").length,warnings:issues.filter(x=>x.level==="warning").length});
+  }catch(error){res.status(500).json({error:error.message||"Dataset validation failed."});}
+});
 \napp.get("/api/metadata.csv", async (_req, res) => {
   await buildMetadata();
   res.download(path.join(OUTPUT, "metadata.csv"));
