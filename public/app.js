@@ -1,5 +1,5 @@
 const $=id=>document.getElementById(id);
-let activeStem=null,pollTimer=null,autoRunning=false,reviewCursor="",currentReview=null,reviewSeen=0,reviewInitialTotal=0,reviewSkipped=0,yamnetSession=null,yamnetLabels=null,sileroVad=null,autoChecking=false;
+let activeStem=null,pollTimer=null,autoRunning=false,reviewCursor="",currentReview=null,reviewSeen=0,reviewInitialTotal=0,reviewSkipped=0,autoChecking=false;
 function toast(message){const el=$("toast");el.textContent=message;el.classList.add("show");clearTimeout(toast.timer);toast.timer=setTimeout(()=>el.classList.remove("show"),2800)}
 async function api(url,options={}){const response=await fetch(url,options);const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||"Request failed");return data}
 $("dashboardRefresh").addEventListener("click",refreshDashboard);
@@ -144,7 +144,7 @@ function renderAutoCheck(check){
   heading.textContent=check.status==="clean"?"Automatic check: likely clean":check.status==="suspicious"?"Automatic check: suspicious audio":check.status==="error"?"Automatic check failed":"Automatic check: listen carefully";
   el.appendChild(heading);
   const line=value=>{const div=document.createElement("div");div.className="ai-detail";div.textContent=value;el.appendChild(div)};
-  line("YAMNet speech score: "+Math.round(Number(check.speech)*100)+"% · Silero speech coverage: "+(check.speechCoverage==null?"unavailable":Number(check.speechCoverage)+"%")+" · Silent: "+Number(check.silencePercent||0)+"%");
+  line("YAMNet speech score: "+Math.round(Number(check.speech)*100)+"% · Silent: "+Number(check.silencePercent||0)+"%");
   line(flags||"No strong sound issue detected.");line("Top sounds: "+top);line("AI screening is not a final judge. Listen before accepting.");
 }
 function setAutoCheckProgress(done,total,message){
