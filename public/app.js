@@ -1,5 +1,5 @@
 const $=id=>document.getElementById(id);
-let activeStem=null,pollTimer=null,autoRunning=false,reviewCursor="",currentReview=null,reviewSeen=0,reviewInitialTotal=0,reviewSkipped=0,autoChecking=false;
+let activeStem=null,pollTimer=null,autoRunning=false,reviewCursor="",currentReview=null,reviewSeen=0,reviewInitialTotal=0,reviewSkipped=0,autoChecking=false,lastAutoCheckRunning=false;
 function toast(message){const el=$("toast");el.textContent=message;el.classList.add("show");clearTimeout(toast.timer);toast.timer=setTimeout(()=>el.classList.remove("show"),2800)}
 async function api(url,options={}){const response=await fetch(url,options);const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||"Request failed");return data}
 let updateReloadTimer=null;
@@ -158,7 +158,9 @@ function renderAutoCheck(check){
   el.appendChild(heading);
   const line=value=>{const div=document.createElement("div");div.className="ai-detail";div.textContent=value;el.appendChild(div)};
   line("YAMNet speech score: "+Math.round(Number(check.speech)*100)+"% · Silent: "+Number(check.silencePercent||0)+"%");
-  if(check.metrics){const m=check.metrics;line("Duration: "+Number(m.duration||0).toFixed(2)+"s · RMS: "+Number(m.rms||0).toFixed(3)+" · Peak: "+Number(m.peak||0).toFixed(3));line("Clipping: "+Number(m.clippingPercent||0)+"% · Longest silence: "+Number(m.longestSilence||0).toFixed(2)+"s");}
+  if(check.metrics){const m=check.metrics;line("Duration: "+Number(m.duration||0).toFixed(2)+"s · RMS: "+Number(m.rms||0).toFixed(3)+" · Peak: "+Number(m.peak||0).toFixed(3));line("Clipping: "+Number(m.clippingPercent||0)+"% · Longest silence: "+Number(m.longestSilence||0).toFixed(2)+"s · Edge silence: "+Number(m.leadingSilence||0).toFixed(2)+"s / "+Number(m.trailingSilence||0).toFixed(2)+"s");}
+  if(check.speechCoverage!=null)line("Speech frame coverage: "+Math.round(Number(check.speechCoverage)*100)+"% · Peak speech score: "+Math.round(Number(check.speechPeak||0)*100)+"%");
+  if(check.transcript)line("Transcript: "+check.transcript.words+" words · "+check.transcript.characters+" letters/numbers · "+check.transcript.charactersPerSecond+" chars/sec");
   line(flags||"No strong sound issue detected.");line("Top sounds: "+top);
   if(check.soundEvents?.length)line("Detected sound events: "+check.soundEvents.slice(0,6).map(x=>x.name+" "+Math.round(Number(x.score||0)*100)+"%").join(" · "));
   line("AI screening is not a final judge. Listen before accepting.");
@@ -180,7 +182,8 @@ function renderAutoCheckReportRows(){
     const state=document.createElement("span");state.textContent=item.status==="clean"?"Likely clean":item.status==="suspicious"?"Suspicious":item.status==="error"?"Failed":"Review";
     head.append(name,state);article.appendChild(head);
     const detail=document.createElement("p");detail.textContent="Speech "+Math.round(Number(item.speech||0)*100)+"% · Silence "+Number(item.silencePercent||0)+"%";article.appendChild(detail);
-    if(item.metrics){const m=item.metrics;const quality=document.createElement("p");quality.textContent="Duration "+Number(m.duration||0).toFixed(2)+"s · RMS "+Number(m.rms||0).toFixed(3)+" · Peak "+Number(m.peak||0).toFixed(3)+" · Clipping "+Number(m.clippingPercent||0)+"% · Longest silence "+Number(m.longestSilence||0).toFixed(2)+"s";article.appendChild(quality)}
+    if(item.metrics){const m=item.metrics;const quality=document.createElement("p");quality.textContent="Duration "+Number(m.duration||0).toFixed(2)+"s · RMS "+Number(m.rms||0).toFixed(3)+" · Peak "+Number(m.peak||0).toFixed(3)+" · Clipping "+Number(m.clippingPercent||0)+"% · Longest silence "+Number(m.longestSilence||0).toFixed(2)+"s · Edge silence "+Number(m.leadingSilence||0).toFixed(2)+"s / "+Number(m.trailingSilence||0).toFixed(2)+"s";article.appendChild(quality)}
+    if(item.speechCoverage!=null||item.transcript){const extra=document.createElement("p");extra.textContent="Speech coverage "+Math.round(Number(item.speechCoverage||0)*100)+"%"+(item.transcript?" · Transcript "+item.transcript.words+" words · "+item.transcript.charactersPerSecond+" chars/sec":"");article.appendChild(extra)}
     if(item.soundEvents?.length){const detected=document.createElement("p");detected.textContent="Detected sound events: "+item.soundEvents.slice(0,5).map(x=>x.name+" "+Math.round(Number(x.score||0)*100)+"%").join(" · ");article.appendChild(detected)}
     const flags=[...(item.flags||[])];if(flags.length){const note=document.createElement("p");note.textContent=flags.join(" ");article.appendChild(note)}
     const sounds=(item.top||[]).slice(0,3).map(x=>x.name+" "+Math.round(Number(x.score||0)*100)+"%").join(" · ");
@@ -247,6 +250,21 @@ function renderAutoCheckReportRows(){
     }
     rows.appendChild(article);
   });
+}
+async function monitorAutoCheckTask(){
+  try{
+    const task=await api("/api/auto-check/status");
+    if(task.running){
+      lastAutoCheckRunning=true;
+      setAutoCheckProgress(task.done||0,task.total||0,task.message||"Running automatic clip checks…");
+      if(task.current)$("autoCheckStatus").textContent=(task.message||"Checking")+" · "+task.current;
+    }else if(lastAutoCheckRunning){
+      lastAutoCheckRunning=false;
+      $("autoCheckStage").textContent="Automatic checks complete";
+      $("autoCheckStatus").textContent=task.message||"Automatic clip checks finished.";
+      await loadAutoCheckReport();
+    }
+  }catch(error){console.warn("Auto-check status:",error.message)}
 }
 async function loadAutoCheckReport(){
   const panel=$("autoCheckReport"),summary=$("reportSummary"),rows=$("reportRows");
@@ -349,4 +367,4 @@ async function skipCurrentReview(){
   await advanceReview("skip");
 }
 
-refresh();refreshDashboard();refreshHuggingFace();refreshAutoStatus();refreshHfUploadStatus();loadAutoCheckReport();
+refresh();refreshDashboard();refreshHuggingFace();refreshAutoStatus();refreshHfUploadStatus();loadAutoCheckReport();monitorAutoCheckTask();setInterval(monitorAutoCheckTask,3000);
