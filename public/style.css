@@ -199,3 +199,6 @@ footer{display:flex;justify-content:space-between;gap:12px;padding:18px 3px 35px
 .diff-text{font-size:13px;line-height:1.8;overflow-wrap:anywhere}
 .diff-word.removed{background:#51232d;color:#ffd9df;border-radius:3px;padding:1px 2px}
 .diff-word.added{background:#17452e;color:#d5ffe1;border-radius:3px;padding:1px 2px}
+
+.diff-comparison{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+@media(max-width:620px){.diff-comparison{grid-template-columns:1fr}}
