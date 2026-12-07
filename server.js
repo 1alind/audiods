@@ -786,7 +786,7 @@ async function runYoutubeSubtitleTask(urls) {
       youtubeSubtitleTask.message="Reading available subtitle languages…";
       youtubeSubtitleTask.updated=Date.now();
       try{
-        const raw=await runYtDlp(["--skip-download","--dump-single-json","--no-warnings",url]);
+        const raw=await runYtDlp(["--no-playlist","--skip-download","--dump-single-json","--no-warnings",url]);
         const info=JSON.parse(raw);
         const manual=Object.keys(info.subtitles||{});
         const automatic=Object.keys(info.automatic_captions||{});
@@ -795,14 +795,14 @@ async function runYoutubeSubtitleTask(urls) {
         if(manual.length){
           youtubeSubtitleTask.phase="downloading";
           youtubeSubtitleTask.message="Downloading "+manual.length+" manual subtitle language(s)…";
-          await runYtDlp(["--skip-download","--write-subs","--all-subs","--sub-format","vtt","--no-warnings","--ignore-errors","--output",outputBase,url]);
+          await runYtDlp(["--no-playlist","--skip-download","--write-subs","--all-subs","--sub-format","vtt/best","--no-warnings","--ignore-errors","--output",outputBase,url]);
           record.manualDownloaded=true;
         }
         if(automatic.length){
           youtubeSubtitleTask.phase="downloading";
           youtubeSubtitleTask.message="Downloading "+automatic.length+" automatic subtitle language(s)…";
           const autoBase=path.join(YT_SUBTITLE_DIR,"automatic","%(id)s.%(language)s.%(ext)s");
-          await runYtDlp(["--skip-download","--write-auto-subs","--all-subs","--sub-format","vtt","--no-warnings","--ignore-errors","--output",autoBase,url]);
+          await runYtDlp(["--no-playlist","--skip-download","--write-auto-subs","--all-subs","--sub-format","vtt/best","--no-warnings","--ignore-errors","--output",autoBase,url]);
           record.automaticDownloaded=true;
         }
         if(!manual.length&&!automatic.length)record.error="No subtitles are available for this video.";
