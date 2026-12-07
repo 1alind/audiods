@@ -801,53 +801,87 @@ async function expandYoutubeInputs(inputs) {
 async function runYoutubeSubtitleTask(inputs) {
   youtubeSubtitleTask={running:true,phase:"listing",percent:0,message:"Preparing video list…",done:0,total:0,current:"",results:[],error:null,updated:Date.now()};
   try {
-    await fs.mkdir(path.join(YT_SUBTITLE_DIR,"manual"),{recursive:true});
-    await fs.mkdir(path.join(YT_SUBTITLE_DIR,"automatic"),{recursive:true});
+    const manualDir=path.join(YT_SUBTITLE_DIR,"manual");
+    const automaticDir=path.join(YT_SUBTITLE_DIR,"automatic");
+    await fs.mkdir(manualDir,{recursive:true});
+    await fs.mkdir(automaticDir,{recursive:true});
     const videos=await expandYoutubeInputs(inputs);
+    const previous=await readJson(path.join(YT_SUBTITLE_DIR,"index.json"),{videos:[]});
+    const previousById=new Map((Array.isArray(previous.videos)?previous.videos:[]).filter(item=>item&&item.id).map(item=>[String(item.id),item]));
+    const [manualFiles,automaticFiles]=await Promise.all([fs.readdir(manualDir),fs.readdir(automaticDir)]);
+    const hasLanguageFiles=(files,id,languages)=>languages.every(lang=>files.some(file=>file.startsWith(id+"."+lang+".")));
+    const concurrency=Math.max(1,Math.min(6,Number(process.env.YTDLP_CONCURRENCY)||4));
     youtubeSubtitleTask.total=videos.length;
     youtubeSubtitleTask.phase="checking";
-    youtubeSubtitleTask.message="Found "+videos.length+" video(s). Checking subtitle tracks…";
-    for(let i=0;i<videos.length;i++){
-      const video=videos[i],url=video.url;
-      youtubeSubtitleTask.current="Video "+(i+1)+" / "+videos.length;
-      youtubeSubtitleTask.phase="checking";
-      youtubeSubtitleTask.message="Reading available subtitle languages…";
+    youtubeSubtitleTask.message="Found "+videos.length+" video(s). Processing up to "+concurrency+" at once…";
+    const results=new Array(videos.length);
+    let next=0,active=0,done=0;
+    const updateProgress=()=>{
+      youtubeSubtitleTask.done=done;
+      youtubeSubtitleTask.percent=Math.round(done/videos.length*100);
+      youtubeSubtitleTask.current=active+" active · "+done+" / "+videos.length+" completed";
+      youtubeSubtitleTask.message="Processed "+done+" / "+videos.length+" videos ("+active+" active)…";
       youtubeSubtitleTask.updated=Date.now();
+    };
+    async function processVideo(index){
+      const video=videos[index],url=video.url;
+      const old=previousById.get(String(video.id||""));
+      if(old&&!old.error){
+        const oldManual=Array.isArray(old.manual)?old.manual:[];
+        const oldAuto=Array.isArray(old.automatic)?old.automatic:[];
+        const manualReady=!oldManual.length||hasLanguageFiles(manualFiles,String(old.id),oldManual);
+        const autoReady=!oldAuto.length||hasLanguageFiles(automaticFiles,String(old.id),oldAuto);
+        if(manualReady&&autoReady&&(old.manualDownloaded||!oldManual.length)&&(old.automaticDownloaded||!oldAuto.length)){
+          results[index]={...old,skipped:true};
+          done++;
+          updateProgress();
+          return;
+        }
+      }
       try{
+        youtubeSubtitleTask.phase="checking";
         const raw=await runYtDlp(["--no-playlist","--skip-download","--dump-single-json","--no-warnings",url]);
         const info=JSON.parse(raw);
+        const id=String(info.id||video.id||"");
         const manual=Object.keys(info.subtitles||{});
         const automatic=Object.keys(info.automatic_captions||{});
-        const record={id:String(info.id||video.id||""),title:String(info.title||video.title||"YouTube video"),url,manual,automatic,manualDownloaded:false,automaticDownloaded:false,error:null};
-        const outputBase=path.join(YT_SUBTITLE_DIR,"manual","%(id)s.%(language)s.%(ext)s");
+        const record={id,title:String(info.title||video.title||"YouTube video"),url,manual,automatic,manualDownloaded:false,automaticDownloaded:false,error:null};
         if(manual.length){
           youtubeSubtitleTask.phase="downloading";
-          youtubeSubtitleTask.message="Downloading "+manual.length+" manual subtitle language(s)…";
-          await runYtDlp(["--no-playlist","--skip-download","--write-subs","--all-subs","--sub-format","vtt/best","--no-warnings","--ignore-errors","--output",outputBase,url]);
+          await runYtDlp(["--no-playlist","--skip-download","--write-subs","--all-subs","--sub-format","vtt/best","--no-warnings","--ignore-errors","--no-overwrites","--output",path.join(manualDir,"%(id)s.%(language)s.%(ext)s"),url]);
           record.manualDownloaded=true;
         }
         if(automatic.length){
           youtubeSubtitleTask.phase="downloading";
-          youtubeSubtitleTask.message="Downloading "+automatic.length+" automatic subtitle language(s)…";
-          const autoBase=path.join(YT_SUBTITLE_DIR,"automatic","%(id)s.%(language)s.%(ext)s");
-          await runYtDlp(["--no-playlist","--skip-download","--write-auto-subs","--all-subs","--sub-format","vtt/best","--no-warnings","--ignore-errors","--output",autoBase,url]);
+          await runYtDlp(["--no-playlist","--skip-download","--write-auto-subs","--all-subs","--sub-format","vtt/best","--no-warnings","--ignore-errors","--no-overwrites","--output",path.join(automaticDir,"%(id)s.%(language)s.%(ext)s"),url]);
           record.automaticDownloaded=true;
         }
         if(!manual.length&&!automatic.length)record.error="No subtitles are available for this video.";
-        youtubeSubtitleTask.results.push(record);
+        results[index]=record;
       }catch(error){
-        youtubeSubtitleTask.results.push({url,title:video.title||"",manual:[],automatic:[],error:error.message});
+        results[index]={id:String(video.id||""),url,title:video.title||"",manual:[],automatic:[],manualDownloaded:false,automaticDownloaded:false,error:error.message};
       }
-      youtubeSubtitleTask.done=i+1;
-      youtubeSubtitleTask.percent=Math.round((i+1)/videos.length*100);
-      youtubeSubtitleTask.message="Processed "+(i+1)+" / "+videos.length+" video(s).";
-      youtubeSubtitleTask.updated=Date.now();
+      done++;
+      updateProgress();
     }
-    const index={updated:new Date().toISOString(),channelInputs:inputs,videos:youtubeSubtitleTask.results};
+    async function worker(){
+      while(true){
+        const index=next++;
+        if(index>=videos.length)return;
+        active++;
+        updateProgress();
+        try{await processVideo(index);}finally{active--;updateProgress();}
+      }
+    }
+    await Promise.all(Array.from({length:Math.min(concurrency,videos.length)},()=>worker()));
+    youtubeSubtitleTask.results=results;
+    const index={updated:new Date().toISOString(),channelInputs:inputs,videos:results};
     await writeJson(path.join(YT_SUBTITLE_DIR,"index.json"),index);
     youtubeSubtitleTask.phase="complete";
     youtubeSubtitleTask.message="Finished. Subtitles saved locally in data/youtube-subtitles.";
     youtubeSubtitleTask.percent=100;
+    youtubeSubtitleTask.done=videos.length;
+    youtubeSubtitleTask.current="";
   }catch(error){
     youtubeSubtitleTask.phase="error";youtubeSubtitleTask.error=error.message;youtubeSubtitleTask.message=error.message;
   }finally{
