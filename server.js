@@ -14,6 +14,7 @@ const DATA = path.join(ROOT, "data");
 const INPUT = path.join(DATA, "input");
 const OUTPUT = path.join(DATA, "output");
 const VERIFIED_FILE = path.join(OUTPUT, "verified-clips.json");
+const AUTO_CHECK_FILE = path.join(OUTPUT, "auto-checks.json");
 const PORT = Number(process.env.PORT || 8787);
 const HOST = process.env.HOST || "0.0.0.0";
 const HF_REPO = "nobies/myaudio";
@@ -88,6 +89,11 @@ async function readVerified() {
   }
 }
 async function writeVerified(data) { await writeJson(VERIFIED_FILE, data); }
+async function readAutoChecks() {
+  const data = await readJson(AUTO_CHECK_FILE, { version: 1, clips: {} });
+  if (!data || typeof data.clips !== "object" || Array.isArray(data.clips)) return { version: 1, clips: {} };
+  return data;
+}
 function verifiedKey(stem, id) { return safeName(stem) + "/" + String(id); }
 async function verifiedForStem(stem) { const archive = await readVerified(); return archive.clips.filter(item => item.stem === safeName(stem)); }
 async function getDuration(file) {
@@ -393,6 +399,7 @@ app.post("/api/process/:stem", async (req, res) => {
 app.get("/api/review/next", async (req, res) => {
   try {
     const items = await allManifests();
+    const checks = await readAutoChecks();
     const queue = [];
     for (const item of items) {
       const stem = path.basename(path.dirname(item.file));
@@ -403,7 +410,8 @@ app.get("/api/review/next", async (req, res) => {
           speaker_id: item.data.speaker_id || "speaker_01",
           language: item.data.language || "und",
           source: item.data.source,
-          updated: item.data.updated || ""
+          updated: item.data.updated || "",
+          autoCheck: (() => { const check = checks.clips[verifiedKey(stem, segment.id)]; return check && Math.abs(Number(check.start) - Number(segment.start)) < 0.001 && Math.abs(Number(check.end) - Number(segment.end)) < 0.001 ? check : null; })()
         });
       }
     }
@@ -418,6 +426,33 @@ app.get("/api/review/next", async (req, res) => {
     });
   } catch (error) {
     res.status(500).json({ error: error.message || "Unable to load next clip." });
+  }
+});
+app.post("/api/auto-check", async (req, res) => {
+  try {
+    const stem = safeName(req.body?.stem), id = String(req.body?.id || "");
+    const start = Number(req.body?.start), end = Number(req.body?.end);
+    if (!/^\\d{5}$/.test(id) || !Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start) {
+      return res.status(400).json({ error: "Invalid clip identity or timestamps." });
+    }
+    const result = req.body?.result;
+    if (!result || !["clean", "suspicious", "review", "error"].includes(result.status)) {
+      return res.status(400).json({ error: "Invalid automatic check result." });
+    }
+    const store = await readAutoChecks();
+    store.clips[verifiedKey(stem, id)] = {
+      start, end, status: result.status,
+      speech: Number(result.speech) || 0,
+      silencePercent: Number(result.silencePercent) || 0,
+      top: Array.isArray(result.top) ? result.top.slice(0, 6) : [],
+      flags: Array.isArray(result.flags) ? result.flags.slice(0, 8) : [],
+      checkedAt: new Date().toISOString(),
+      model: "YAMNet"
+    };
+    await writeJson(AUTO_CHECK_FILE, store);
+    res.json({ ok: true, check: store.clips[verifiedKey(stem, id)] });
+  } catch (error) {
+    res.status(500).json({ error: error.message || "Unable to save automatic check." });
   }
 });
 app.get("/api/clips/:stem", async (req, res) => {
