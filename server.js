@@ -8,6 +8,7 @@ const { spawn } = require("node:child_process");
 const { pipeline } = require("node:stream/promises");
 const { Readable, Transform } = require("node:stream");
 const { pathToFileURL } = require("node:url");
+const { checkClip } = require("./lib/auto-check");
 
 const ROOT = __dirname;
 const DATA = path.join(ROOT, "data");
@@ -24,6 +25,7 @@ const HF_REVISION = "main";
 const HF_API = `https://huggingface.co/api/datasets/${HF_REPO}/tree/${HF_REVISION}/${HF_PATH}?recursive=true&expand=false&limit=1000`;
 const app = express();
 let autoTask = { running: false, phase: "idle", percent: 0, message: "Ready", current: "", done: 0, total: 0, error: null, updated: Date.now() };
+let localCheckTask = { running:false, phase:"idle", percent:0, message:"Ready", done:0, total:0, current:"", error:null, updated:Date.now() };
 function setAuto(patch) { autoTask = { ...autoTask, ...patch, updated: Date.now() }; }
 
 for (const dir of [INPUT, OUTPUT, path.join(ROOT, "public")]) {
@@ -427,6 +429,45 @@ app.get("/api/review/next", async (req, res) => {
   } catch (error) {
     res.status(500).json({ error: error.message || "Unable to load next clip." });
   }
+});
+
+
+async function runLocalAutoCheck() {
+  if(localCheckTask.running)return;
+  localCheckTask={running:true,phase:"preparing",percent:0,message:"Preparing local model…",done:0,total:0,current:"",error:null,updated:Date.now()};
+  try {
+    const manifests=await allManifests(),store=await readAutoChecks(),queue=[];
+    for(const item of manifests){
+      const stem=path.basename(path.dirname(item.file));
+      for(const segment of item.data.segments||[]){
+        if(segment.state==="verified")continue;
+        const old=store.clips[verifiedKey(stem,segment.id)];
+        if(old&&Math.abs(Number(old.start)-Number(segment.start))<.001&&Math.abs(Number(old.end)-Number(segment.end))<.001&&old.status!=="error")continue;
+        queue.push({stem,segment});
+      }
+    }
+    localCheckTask.total=queue.length;
+    if(!queue.length){localCheckTask.phase="complete";localCheckTask.message="No unchecked pending clips.";return;}
+    for(const item of queue){
+      localCheckTask.current=item.stem+" #"+item.segment.id;
+      const file=path.join(outputDir(item.stem),path.basename(item.segment.wav||""));
+      let result;
+      try{localCheckTask.phase="checking";localCheckTask.message="Running YAMNet locally in Termux…";result=await checkClip(file);}
+      catch(error){result={status:"error",speech:0,speechCoverage:null,silencePercent:0,top:[],flags:[error.message],model:"YAMNet · Termux CPU"};}
+      store.clips[verifiedKey(item.stem,item.segment.id)]={start:Number(item.segment.start),end:Number(item.segment.end),...result,checkedAt:new Date().toISOString()};
+      await writeJson(AUTO_CHECK_FILE,store);
+      localCheckTask.done++;localCheckTask.percent=Math.round(localCheckTask.done/queue.length*100);
+      localCheckTask.message="Checked "+localCheckTask.done+" / "+queue.length;
+      localCheckTask.updated=Date.now();
+    }
+    localCheckTask.phase="complete";localCheckTask.percent=100;localCheckTask.message="Automatic checks complete.";
+  } catch(error){localCheckTask.phase="error";localCheckTask.error=error.message;localCheckTask.message=error.message;}
+  finally{localCheckTask.running=false;localCheckTask.updated=Date.now();}
+}
+app.get("/api/auto-check/status",(_req,res)=>res.json(localCheckTask));
+app.post("/api/auto-check/run",(_req,res)=>{
+  if(!localCheckTask.running)runLocalAutoCheck();
+  res.json({ok:true,running:localCheckTask.running||true});
 });
 
 app.get("/api/auto-check/:stem/:id", async (req, res) => {
