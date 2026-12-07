@@ -26,7 +26,8 @@ function renderYoutubeSubtitleTask(task){
       const card=document.createElement("div");card.className="youtube-result";
       const title=document.createElement("strong");title.textContent=item.title||item.url||"Video";card.append(title);
       const detail=document.createElement("p");detail.className="muted";
-      detail.textContent=item.error||("Manual: "+(item.manual?.length||0)+" language(s) · Automatic: "+(item.automatic?.length||0)+" language(s)");
+      const duration=item.duration==null?"Duration unavailable":Math.floor(item.duration/60)+"m "+String(Math.floor(item.duration%60)).padStart(2,"0")+"s";
+      detail.textContent=item.error||item.skipReason?((item.error||"Skipped: "+item.skipReason)+" · "+duration):("Manual: "+(item.manual?.length||0)+" language(s) · Automatic: "+(item.automatic?.length||0)+" language(s) · "+duration);
       card.append(detail);
       if(item.id){const id=document.createElement("small");id.textContent="Video ID: "+item.id;card.append(id)}
       box.append(card);
@@ -38,8 +39,7 @@ function renderYoutubeSubtitleTask(task){
   }else if(task.phase==="error")$("youtubeSubtitleStatus").textContent=task.error||task.message;
 }
 async function downloadYoutubeSubtitles(){
-  const button=$("youtubeSubtitleBtn"),urls=$("youtubeUrls").value.trim();
-  if(!urls){toast("Paste a YouTube channel or video URL first.");return}
+  const button=$("youtubeSubtitleBtn"),urls=$("youtubeUrls").value.trim()||"https://www.youtube.com/@haithamtalaatenglish9895/videos";
   button.disabled=true;button.textContent="Starting…";
   try{
     await api("/api/youtube-subtitles/start",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({urls})});
