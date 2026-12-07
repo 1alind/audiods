@@ -615,7 +615,7 @@ app.post("/api/clips/:stem/:id/preview", async (req, res) => {
   let previewFile = "";
   try {
     const stem = safeName(req.params.stem), id = String(req.params.id || "");
-    if (!/^\\d{5}$/.test(id)) return res.status(400).json({ error: "Invalid clip ID." });
+    if (!/^\d{5}$/.test(id)) return res.status(400).json({ error: "Invalid clip ID." });
     const data = await readJson(path.join(outputDir(stem), "segments.json"), null);
     if (!data) return res.status(404).json({ error: "Recording not found." });
     const pending = (data.segments || []).find(item => item.id === id);
