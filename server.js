@@ -449,7 +449,7 @@ async function runLocalAutoCheck() {
     }
     for(const item of all.values()){
       const segment=item.segment,old=store.clips[verifiedKey(item.stem,segment.id)];
-      if(old&&Math.abs(Number(old.start)-Number(segment.start))<.001&&Math.abs(Number(old.end)-Number(segment.end))<.001&&old.status!=="error")continue;
+      if(old&&old.checkVersion===2&&Math.abs(Number(old.start)-Number(segment.start))<.001&&Math.abs(Number(old.end)-Number(segment.end))<.001&&old.status!=="error")continue;
       queue.push(item);
     }
     localCheckTask.total=queue.length;
@@ -460,7 +460,7 @@ async function runLocalAutoCheck() {
       let result;
       try{localCheckTask.phase="checking";localCheckTask.message="Running YAMNet locally in Termux…";result=await checkClip(file);}
       catch(error){result={status:"error",speech:0,speechCoverage:null,silencePercent:0,top:[],flags:[error.message],model:"YAMNet · Termux CPU"};}
-      store.clips[verifiedKey(item.stem,item.segment.id)]={start:Number(item.segment.start),end:Number(item.segment.end),...result,checkedAt:new Date().toISOString()};
+      store.clips[verifiedKey(item.stem,item.segment.id)]={start:Number(item.segment.start),end:Number(item.segment.end),checkVersion:2,...result,checkedAt:new Date().toISOString()};
       await writeJson(AUTO_CHECK_FILE,store);
       localCheckTask.done++;localCheckTask.percent=Math.round(localCheckTask.done/queue.length*100);
       localCheckTask.message="Checked "+localCheckTask.done+" / "+queue.length;
@@ -665,12 +665,8 @@ app.patch("/api/clips/:stem/:id/edit", async (req, res) => {
     data.updated = new Date().toISOString();
     await writeJson(manifestPath, data);
     const checks = await readAutoChecks();
-    if (checks.clips[verifiedKey(stem, id)]) {
-      checks.clips[verifiedKey(stem, id)].start = start;
-      checks.clips[verifiedKey(stem, id)].end = end;
-      checks.clips[verifiedKey(stem, id)].editedAt = data.updated;
-      await writeJson(AUTO_CHECK_FILE, checks);
-    }
+    delete checks.clips[verifiedKey(stem, id)];
+    await writeJson(AUTO_CHECK_FILE, checks);
     const verified = await buildMetadata();
     res.json({ ok: true, segment, updated: data.updated, verified });
   } catch (error) { res.status(500).json({ error: error.message || "Unable to update clip." }); }
