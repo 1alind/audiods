@@ -6,7 +6,7 @@ AudioDS is a local TTS dataset preparation studio for Termux/Android. It downloa
 
 ```bash
 pkg update && pkg upgrade
-pkg install nodejs ffmpeg git yt-dlp
+pkg install nodejs ffmpeg git
 git clone https://github.com/1alind/audiods.git
 cd audiods
 npm install
