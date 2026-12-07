@@ -156,7 +156,7 @@ async function loadYamnet(){
   if(yamnetLabels.length<500)throw new Error("YAMNet labels file is incomplete.");
   yamnetSession=session;
   if(window.vad?.NonRealTimeVAD){
-    try{sileroVad=await window.vad.NonRealTimeVAD.new({model:"v5",baseAssetPath:"https://cdn.jsdelivr.net/npm/@ricky0123/vad-web@0.0.31/dist/",onnxWASMBasePath:"https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/"})}
+    try{sileroVad=await window.vad.NonRealTimeVAD.new({baseAssetPath:"https://cdn.jsdelivr.net/npm/@ricky0123/vad-web@0.0.31/dist/",onnxWASMBasePath:"https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/"})}
     catch(error){console.warn("Silero VAD unavailable; continuing with YAMNet:",error)}
   }
 }
