@@ -2,7 +2,7 @@ const $=id=>document.getElementById(id);
 let activeStem=null,pollTimer=null,autoRunning=false;
 function toast(message){const el=$("toast");el.textContent=message;el.classList.add("show");clearTimeout(toast.timer);toast.timer=setTimeout(()=>el.classList.remove("show"),2800)}
 async function api(url,options={}){const response=await fetch(url,options);const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||"Request failed");return data}
-$("refresh").addEventListener("click",refresh);
+$("refresh").addEventListener("click",refresh);\n$("dashboardRefresh").addEventListener("click",refreshDashboard);\n$("saveSpeaker").addEventListener("click",saveSpeaker);
 $("hfDownloadBtn").addEventListener("click",downloadHuggingFace);
 $("uploadVerifiedBtn").addEventListener("click",uploadVerified);
 async function refreshHfUploadStatus(){
@@ -61,9 +61,11 @@ async function downloadHuggingFace(){
     if(!pollTimer)pollTimer=setInterval(refreshAutoStatus,900);
   }catch(e){autoRunning=false;button.disabled=false;button.textContent="Download & process all";toast(e.message)}
 }
-async function refresh(){try{const r=await api("/api/status");renderJobs(r.jobs)}catch(e){toast(e.message)}}
+async function refresh(){try{const r=await api("/api/status");renderJobs(r.jobs);refreshDashboard()}catch(e){toast(e.message)}}
+async function refreshDashboard(){try{const d=await api("/api/dashboard");$("statVerified").textContent=d.verified;$("statHours").textContent=d.verified_hours+"h";$("statPending").textContent=d.pending;$("statSpeakers").textContent=d.speakers}catch(e){console.warn(e)}}
+async function saveSpeaker(){if(!activeStem)return;const button=$("saveSpeaker");button.disabled=true;try{const r=await api("/api/recordings/"+encodeURIComponent(activeStem)+"/speaker",{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({speaker_id:$("speakerId").value})});$("speakerId").value=r.speaker_id;toast("Speaker ID saved.");refreshDashboard()}catch(e){toast(e.message)}finally{button.disabled=false}}
 function renderJobs(jobs){$("pairCount").textContent=jobs.length+" recordings";const root=$("jobs");if(!jobs.length){root.innerHTML='<div class="empty">No recordings yet. Download the dataset from Hugging Face above.</div>';return}root.innerHTML="";for(const job of jobs){const el=document.createElement("div");el.className="job";const info=document.createElement("div");const name=document.createElement("div");name.className="jobname";name.textContent=job.stem;const meta=document.createElement("div");meta.className="jobmeta";meta.textContent=(job.srt?"MP3 + SRT matched":"Missing matching SRT")+" · "+(job.processed?job.count+" clips · "+job.verified+" verified":"Not processed");info.append(name,meta);const buttons=document.createElement("div");buttons.className="jobbuttons";const state=document.createElement("div");state.className="jobmeta";state.textContent=job.processed?"WAV clips ready":job.ready?"Waiting for automatic processing":"Missing matching SRT";const review=document.createElement("button");review.textContent="Review clips";review.disabled=!job.processed;review.addEventListener("click",()=>loadClips(job.stem));buttons.append(review);info.append(state);el.append(info,buttons);root.append(el)}}
-async function loadClips(stem){try{const data=await api("/api/clips/"+encodeURIComponent(stem));activeStem=stem;$("clipsPanel").hidden=false;$("clipTitle").textContent="Review · "+stem;renderClips(data);$("clipsPanel").scrollIntoView({behavior:"smooth",block:"start"})}catch(e){toast(e.message)}}
+async function loadClips(stem){try{const data=await api("/api/clips/"+encodeURIComponent(stem));activeStem=stem;$("clipsPanel").hidden=false;$("clipTitle").textContent="Review · "+stem;$("speakerId").value=data.speaker_id||"speaker_01";renderClips(data);$("clipsPanel").scrollIntoView({behavior:"smooth",block:"start"})}catch(e){toast(e.message)}}
 function renderClips(data){
   const root=$("clips");root.innerHTML="";
   const segments=data.segments||[];
@@ -116,4 +118,4 @@ function renderClips(data){
     actions.append(save,verify,remove);card.append(top,audio,editor,actions);root.append(card);
   }
 }
-refresh();refreshHuggingFace();refreshAutoStatus();refreshHfUploadStatus();
+refresh();refreshDashboard();refreshHuggingFace();refreshAutoStatus();refreshHfUploadStatus();
