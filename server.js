@@ -7,6 +7,7 @@ const os = require("node:os");
 const { spawn } = require("node:child_process");
 const { pipeline } = require("node:stream/promises");
 const { Readable, Transform } = require("node:stream");
+const { pathToFileURL } = require("node:url");
 
 const ROOT = __dirname;
 const DATA = path.join(ROOT, "data");
@@ -15,6 +16,7 @@ const OUTPUT = path.join(DATA, "output");
 const PORT = Number(process.env.PORT || 8787);
 const HOST = process.env.HOST || "0.0.0.0";
 const HF_REPO = "nobies/myaudio";
+const HF_TOKEN = process.env.HF_TOKEN || "";
 const HF_PATH = "original_audio";
 const HF_REVISION = "main";
 const HF_API = `https://huggingface.co/api/datasets/${HF_REPO}/tree/${HF_REVISION}/${HF_PATH}?recursive=true&expand=false&limit=1000`;
@@ -233,6 +235,39 @@ async function listJobs() {
 }
 
 
+app.get("/api/hf/status", async (_req, res) => {
+  const items = await allManifests();
+  const verified = items.reduce((sum, item) => sum + (item.data.segments || []).filter(s => s.state === "verified").length, 0);
+  res.json({ configured: !!HF_TOKEN, repo: HF_REPO, verified });
+});
+app.post("/api/hf/upload", async (_req, res) => {
+  if (!HF_TOKEN) return res.status(400).json({ error: "Set HF_TOKEN in Termux before starting AudioDS. Use a Hugging Face write token." });
+  try {
+    const items = await allManifests();
+    const files = [];
+    for (const item of items) {
+      const stem = path.basename(path.dirname(item.file));
+      for (const segment of item.data.segments || []) {
+        if (segment.state !== "verified") continue;
+        const local = path.join(path.dirname(item.file), path.basename(segment.wav));
+        const exists = await fs.stat(local).then(s => s.isFile()).catch(() => false);
+        if (exists) files.push({ path: "verified_clips/" + stem + "/" + path.basename(segment.wav), content: pathToFileURL(local) });
+      }
+    }
+    if (!files.length) return res.status(400).json({ error: "There are no verified WAV clips to upload." });
+    const count = files.length;
+    await buildMetadata();
+    files.push({ path: "verified_clips/metadata.csv", content: pathToFileURL(path.join(OUTPUT, "metadata.csv")) });
+    const { uploadFiles } = await import("@huggingface/hub");
+    await uploadFiles({ repo: { type: "dataset", name: HF_REPO }, accessToken: HF_TOKEN, files,
+      commitTitle: "Add " + count + " verified AudioDS clips",
+      commitDescription: "Upload reviewed WAV clips and verified metadata.csv from AudioDS." });
+    res.json({ ok: true, uploaded: count, repo: HF_REPO, folder: "verified_clips" });
+  } catch (error) {
+    console.error("Hugging Face upload failed:", error);
+    res.status(500).json({ error: error.message || "Hugging Face upload failed." });
+  }
+});
 app.get("/api/hf/files", async (_req, res) => {
   try {
     const files = await getHuggingFaceFiles();
@@ -328,6 +363,23 @@ app.get("/api/wav/:stem/:file", (req, res) => {
   const stem = safeName(req.params.stem), file = path.basename(req.params.file);
   if (!/^\d{5}\.wav$/.test(file)) return res.sendStatus(400);
   res.sendFile(path.join(outputDir(stem), file), error => { if (error && !res.headersSent) res.sendStatus(404); });
+});
+app.delete("/api/clips/:stem/:id", async (req, res) => {
+  try {
+    const stem = safeName(req.params.stem);
+    if (!/^\\d{5}$/.test(req.params.id)) return res.status(400).json({ error: "Invalid clip ID." });
+    const manifestPath = path.join(outputDir(stem), "segments.json");
+    const data = await readJson(manifestPath, null);
+    if (!data) return res.status(404).json({ error: "Recording has not been processed." });
+    const index = (data.segments || []).findIndex(item => item.id === req.params.id);
+    if (index < 0) return res.status(404).json({ error: "Clip not found." });
+    const [segment] = data.segments.splice(index, 1);
+    await fs.rm(path.join(outputDir(stem), path.basename(segment.wav)), { force: true });
+    data.updated = new Date().toISOString();
+    await writeJson(manifestPath, data);
+    const verified = await buildMetadata();
+    res.json({ ok: true, deleted: req.params.id, remaining: data.segments.length, verified });
+  } catch (error) { res.status(500).json({ error: error.message || "Unable to delete clip." }); }
 });
 app.patch("/api/clips/:stem/:id/edit", async (req, res) => {
   try {
