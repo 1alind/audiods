@@ -151,11 +151,12 @@ async function loadAutoCheckReport(){
   const panel=$("autoCheckReport"),summary=$("reportSummary"),rows=$("reportRows");
   try{
     const report=await api("/api/auto-check/report");
+    if(!report.total){panel.hidden=true;return}
     panel.hidden=false;
     $("reportChecked").textContent=report.total+" clips checked";
     summary.replaceChildren();
     [["Clean",report.counts.clean],["Suspicious",report.counts.suspicious],["Needs review",report.counts.review],["Failed",report.counts.error]].forEach(([label,count])=>{
-      const card=document.createElement("div");card.className="report-stat "+label.toLowerCase().replace(/\\s+/g,"-");
+      const card=document.createElement("div");card.className="report-stat "+label.toLowerCase().replace(/\s+/g,"-");
       const value=document.createElement("strong");value.textContent=count;
       const caption=document.createElement("span");caption.textContent=label;
       card.append(value,caption);summary.appendChild(card);
@@ -260,4 +261,4 @@ async function skipCurrentReview(){
   await advanceReview("skip");
 }
 
-refresh();refreshDashboard();refreshHuggingFace();refreshAutoStatus();refreshHfUploadStatus();api("/api/auto-check/status").then(s=>{if(s.phase==="complete"||s.phase==="complete_with_errors")loadAutoCheckReport()}).catch(()=>{});
+refresh();refreshDashboard();refreshHuggingFace();refreshAutoStatus();refreshHfUploadStatus();loadAutoCheckReport();
