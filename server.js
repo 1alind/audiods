@@ -931,11 +931,61 @@ async function runYoutubeSubtitleTask(inputs) {
   }
 }
 
+function subtitleStamp(value) {
+  const parts=String(value).replace(",",".").split(":").map(Number);
+  if(parts.length===2)return parts[0]*60+parts[1];
+  if(parts.length===3)return parts[0]*3600+parts[1]*60+parts[2];
+  return NaN;
+}
+function parseVttCues(source) {
+  const lines=source.replace(/^\uFEFF/,"").replace(/\r/g,"").split("\n");
+  const cues=[];
+  for(let i=0;i<lines.length;i++){
+    const match=lines[i].match(/((?:\d{2}:)?\d{2}:\d{2}\.\d{3})\s*-->\s*((?:\d{2}:)?\d{2}:\d{2}\.\d{3})/);
+    if(!match)continue;
+    const start=subtitleStamp(match[1]),end=subtitleStamp(match[2]),parts=[];
+    for(i++;i<lines.length&&lines[i].trim();i++)parts.push(lines[i]);
+    const text=parts.join(" ").replace(/<[^>]*>/g," ").replace(/&amp;/g,"&").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/\s+/g," ").trim();
+    if(text&&Number.isFinite(start)&&Number.isFinite(end)&&end>start)cues.push({start,end,text});
+  }
+  return cues;
+}
 function parseVttText(source) {
-  return source.replace(/^\uFEFF/,"").replace(/\r/g,"").split(/\n/)
-    .filter(line=>line.trim()&&!/^\s*(WEBVTT|NOTE|STYLE|REGION|\d+|(?:\d{2}:)?\d{2}:\d{2}[.,]\d{3}\s*-->)/i.test(line))
-    .map(line=>line.replace(/<[^>]*>/g," ").replace(/&amp;/g,"&").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&quot;/g,'"').replace(/&#39;/g,"'").trim())
-    .filter(Boolean).join(" ");
+  return parseVttCues(source).map(cue=>cue.text).join(" ");
+}
+function diffSubtitleCues(sourceCues,targetCues) {
+  const words=cues=>cues.flatMap(cue=>cue.text.split(/\s+/).filter(Boolean).map(text=>({
+    text,norm:text.toLocaleLowerCase().normalize("NFKC").replace(/^[^\p{L}\p{N}']+|[^\p{L}\p{N}']+$/gu,""),
+    start:cue.start,end:cue.end
+  })).filter(word=>word.norm));
+  const left=words(sourceCues),right=words(targetCues),n=left.length,m=right.length;
+  if(n>3000||m>3000)return {available:false,reason:"Transcript is too long for inline diff.",matched:0,removed:0,added:0,runs:[],timing:null};
+  const width=m+1,dp=new Uint16Array((n+1)*width);
+  for(let i=n-1;i>=0;i--)for(let j=m-1;j>=0;j--){
+    const at=i*width+j;
+    dp[at]=left[i].norm===right[j].norm?1+dp[(i+1)*width+j+1]:Math.max(dp[(i+1)*width+j],dp[i*width+j+1]);
+  }
+  const runs=[];let matched=0,removed=0,added=0;const offsets=[];
+  function push(type,word){
+    let last=runs[runs.length-1];if(!last||last.type!==type){last={type,words:[]};runs.push(last)}
+    last.words.push(word.text);
+  }
+  let i=0,j=0;
+  while(i<n||j<m){
+    if(i<n&&j<m&&left[i].norm===right[j].norm){
+      push("same",left[i]);matched++;offsets.push(right[j].start-left[i].start);i++;j++;
+    }else if(i<n&&(j>=m||dp[(i+1)*width+j]>=dp[i*width+j+1])){
+      push("removed",left[i++]);removed++;
+    }else if(j<m){push("added",right[j++]);added++}
+  }
+  let timing=null;
+  if(offsets.length){
+    offsets.sort((a,b)=>a-b);
+    const mid=Math.floor(offsets.length/2);
+    const median=offsets.length%2?offsets[mid]:(offsets[mid-1]+offsets[mid])/2;
+    timing={medianOffset:Number(median.toFixed(3)),samples:offsets.length};
+  }
+  return {available:true,matched,removed,added,runs,timing};
 }
 function subtitleTokens(value) {
   return new Set(String(value||"").toLocaleLowerCase().normalize("NFKC")
@@ -962,17 +1012,21 @@ app.get("/api/youtube-subtitles/match", async (_req,res) => {
       const trackNames=await fs.readdir(dir).catch(()=>[]);
       for(const file of trackNames.filter(name=>/\.vtt$/i.test(name))){
         const id=file.split(".")[0],video=videoById.get(id);
-        const transcript=parseVttText(await fs.readFile(path.join(dir,file),"utf8"));
-        if(transcript)tracks.push({id,file,kind,language:file.split(".").slice(1,-1).join(".")||"unknown",title:video?.title||id,url:video?.url||"https://www.youtube.com/watch?v="+id,transcript});
+        const vttSource=await fs.readFile(path.join(dir,file),"utf8");
+        const cues=parseVttCues(vttSource),transcript=cues.map(cue=>cue.text).join(" ");
+        if(transcript)tracks.push({id,file,kind,language:file.split(".").slice(1,-1).join(".")||"unknown",title:video?.title||id,url:video?.url||"https://www.youtube.com/watch?v="+id,transcript,cues});
       }
     }
     if(!tracks.length)return res.status(400).json({error:"No downloaded VTT subtitle tracks found. Check data/youtube-subtitles/manual and automatic."});
     const matches=[];
     for(const file of srtFiles){
-      const source=parseSrt(await fs.readFile(path.join(INPUT,file),"utf8")).map(cue=>cue.text).join(" ");
+      const sourceCues=parseSrt(await fs.readFile(path.join(INPUT,file),"utf8"));
+      const source=sourceCues.map(cue=>cue.text).join(" ");
       const ranked=tracks.map(track=>({...subtitleSimilarity(source,track.transcript),id:track.id,file:track.file,kind:track.kind,language:track.language,title:track.title,url:track.url}))
         .sort((a,b)=>b.score-a.score);
-      matches.push({recording:stemOf(file),sourceFile:file,best:ranked[0],alternatives:ranked.slice(1,4)});
+      const bestTrack=tracks.find(track=>track.file===ranked[0].file);
+      const difference=diffSubtitleCues(sourceCues,bestTrack.cues);
+      matches.push({recording:stemOf(file),sourceFile:file,best:ranked[0],alternatives:ranked.slice(1,4),difference});
     }
     res.json({ok:true,recordings:matches.length,tracks:tracks.length,matches});
   } catch(error) { res.status(500).json({error:error.message||"Unable to compare subtitle tracks."}); }
