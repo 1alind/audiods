@@ -485,7 +485,9 @@ app.patch("/api/clips/:stem/:id/edit", async (req, res) => {
     const source = inputFile(data.source);
     const duration = await getDuration(source);
     if (end > duration) return res.status(400).json({ error: "End time exceeds audio duration (" + duration.toFixed(2) + " seconds)." });
-    await makeWav(source, path.join(outputDir(stem), segment.wav), start, end);
+    if (Math.abs(start - Number(segment.start)) > 0.001 || Math.abs(end - Number(segment.end)) > 0.001) {
+      await makeWav(source, path.join(outputDir(stem), segment.wav), start, end);
+    }
     segment.start = start;
     segment.end = end;
     segment.text = text;
