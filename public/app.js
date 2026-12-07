@@ -41,13 +41,13 @@ async function refreshAutoStatus(){
 }
 async function downloadHuggingFace(){
   const button=$("hfDownloadBtn");
-  button.disabled=true;button.textContent="Starting…";
+  autoRunning=true;button.disabled=true;button.textContent="Starting…";
   try{
     await api("/api/auto/start",{method:"POST"});
     $("autoProgress").hidden=false;
     refreshAutoStatus();
     if(!pollTimer)pollTimer=setInterval(refreshAutoStatus,900);
-  }catch(e){button.disabled=false;button.textContent="Download & process all";toast(e.message)}
+  }catch(e){autoRunning=false;button.disabled=false;button.textContent="Download & process all";toast(e.message)}
 }
 async function refresh(){try{const r=await api("/api/status");renderJobs(r.jobs)}catch(e){toast(e.message)}}
 function renderJobs(jobs){$("pairCount").textContent=jobs.length+" recordings";const root=$("jobs");if(!jobs.length){root.innerHTML='<div class="empty">No recordings yet. Download the dataset from Hugging Face above.</div>';return}root.innerHTML="";for(const job of jobs){const el=document.createElement("div");el.className="job";const info=document.createElement("div");const name=document.createElement("div");name.className="jobname";name.textContent=job.stem;const meta=document.createElement("div");meta.className="jobmeta";meta.textContent=(job.srt?"MP3 + SRT matched":"Missing matching SRT")+" · "+(job.processed?job.count+" clips · "+job.verified+" verified":"Not processed");info.append(name,meta);const buttons=document.createElement("div");buttons.className="jobbuttons";const state=document.createElement("div");state.className="jobmeta";state.textContent=job.processed?"WAV clips ready":job.ready?"Waiting for automatic processing":"Missing matching SRT";const review=document.createElement("button");review.textContent="Review clips";review.disabled=!job.processed;review.addEventListener("click",()=>loadClips(job.stem));buttons.append(review);info.append(state);el.append(info,buttons);root.append(el)}}
