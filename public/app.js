@@ -193,21 +193,6 @@ async function loadAutoCheckReport(){
     });
     latestAutoCheckReport=report;
     renderAutoCheckReportRows();
-    return;
-    if(!report.results.length){const empty=document.createElement("p");empty.className="muted";empty.textContent="No automatic check results yet.";rows.appendChild(empty);return}
-    report.results.forEach(item=>{
-      const article=document.createElement("article");article.className="report-row "+item.status;
-      const head=document.createElement("div");head.className="report-row-head";
-      const name=document.createElement("strong");name.textContent=item.key;
-      const state=document.createElement("span");state.textContent=item.status==="clean"?"Likely clean":item.status==="suspicious"?"Suspicious":item.status==="error"?"Failed":"Review";
-      head.append(name,state);article.appendChild(head);
-      const detail=document.createElement("p");detail.textContent="Speech "+Math.round(Number(item.speech||0)*100)+"% · Silence "+Number(item.silencePercent||0)+"%";
-      article.appendChild(detail);
-      const flags=[...(item.flags||[])];if(flags.length){const note=document.createElement("p");note.textContent=flags.join(" ");article.appendChild(note)}
-      const sounds=(item.top||[]).slice(0,3).map(x=>x.name+" "+Math.round(Number(x.score||0)*100)+"%").join(" · ");
-      if(sounds){const top=document.createElement("p");top.textContent="Top sounds: "+sounds;article.appendChild(top)}
-      rows.appendChild(article);
-    });
   }catch(error){panel.hidden=false;rows.textContent="Could not load report: "+error.message}
 }
 function setAutoCheckProgress(done,total,message){
