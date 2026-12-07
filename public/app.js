@@ -1,5 +1,5 @@
 const $=id=>document.getElementById(id);
-let activeStem=null,pollTimer=null,autoRunning=false,reviewCursor="",currentReview=null,reviewSeen=0,reviewInitialTotal=0,reviewSkipped=0;
+let activeStem=null,pollTimer=null,autoRunning=false,reviewCursor="",currentReview=null,reviewSeen=0,reviewInitialTotal=0,reviewSkipped=0,yamnetSession=null,yamnetLabels=null,autoChecking=false;
 function toast(message){const el=$("toast");el.textContent=message;el.classList.add("show");clearTimeout(toast.timer);toast.timer=setTimeout(()=>el.classList.remove("show"),2800)}
 async function api(url,options={}){const response=await fetch(url,options);const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||"Request failed");return data}
 $("dashboardRefresh").addEventListener("click",refreshDashboard);
@@ -7,6 +7,7 @@ $("validateDataset").addEventListener("click",validateDataset);
 $("hfDownloadBtn").addEventListener("click",downloadHuggingFace);
 $("uploadVerifiedBtn").addEventListener("click",uploadVerified);
 $("startReview").addEventListener("click",()=>startReview());
+$("autoCheckBtn").addEventListener("click",autoCheckAll);
 $("reviewSave").addEventListener("click",saveCurrentReview);
 $("reviewPreview").addEventListener("click",previewCurrentReview);
 $("reviewDelete").addEventListener("click",deleteCurrentReview);
@@ -108,6 +109,7 @@ async function loadNextReview(){
     document.querySelector(".review-edit").hidden=false;
     $("reviewSave").hidden=false;$("reviewDelete").hidden=false;$("reviewSkip").textContent="Skip →";
     $("reviewSource").textContent=currentReview.stem+" · Clip #"+currentReview.id;
+    renderAutoCheck(currentReview.autoCheck);
     $("reviewAudio").src="/api/wav/"+encodeURIComponent(currentReview.stem)+"/"+encodeURIComponent(currentReview.segment.wav)+"?v="+encodeURIComponent(currentReview.updated||"");
     $("reviewAudio").load();
     $("reviewText").value=currentReview.segment.text||"";
@@ -130,6 +132,121 @@ async function advanceReview(action){
   currentReview=null;
   await loadNextReview();
   refresh();refreshDashboard();refreshHfUploadStatus();
+}
+const YAMNET_MODEL_URL="https://huggingface.co/mydubber-org/yamnet-onnx/resolve/main/yamnet.onnx?download=true";
+const YAMNET_LABELS_URL="https://huggingface.co/mydubber-org/yamnet-onnx/resolve/main/yamnet_class_map.csv";
+function parseCsvLine(line){
+  const out=[];let value="",quoted=false;
+  for(let i=0;i<line.length;i++){const ch=line[i];if(ch==='"'){if(quoted&&line[i+1]==='"'){value+='"';i++}else quoted=!quoted}else if(ch===","&&!quoted){out.push(value);value=""}else value+=ch}
+  out.push(value);return out;
+}
+async function loadYamnet(){
+  if(yamnetSession&&yamnetLabels)return;
+  if(!window.ort)throw new Error("ONNX Runtime could not load. Check your internet connection and reload.");
+  $("autoCheckStage").textContent="Downloading audio model…";
+  window.ort.env.wasm.wasmPaths="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.24.3/dist/";
+  window.ort.env.wasm.numThreads=1;
+  const [session,labelsResponse]=await Promise.all([
+    window.ort.InferenceSession.create(YAMNET_MODEL_URL,{executionProviders:["wasm"],graphOptimizationLevel:"all"}),
+    fetch(YAMNET_LABELS_URL)
+  ]);
+  if(!labelsResponse.ok)throw new Error("Could not download YAMNet class labels.");
+  const lines=(await labelsResponse.text()).trim().split(/\r?\n/);
+  yamnetLabels=lines.slice(1).map(line=>{const cols=parseCsvLine(line);return {index:Number(cols[0]),name:cols[2]||cols[1]||("Class "+cols[0])}}).sort((a,b)=>a.index-b.index);
+  if(yamnetLabels.length<500)throw new Error("YAMNet labels file is incomplete.");
+  yamnetSession=session;
+}
+function resampleMono(audioBuffer,targetRate=16000){
+  const channels=Array.from({length:audioBuffer.numberOfChannels},(_,i)=>audioBuffer.getChannelData(i));
+  const sourceRate=audioBuffer.sampleRate,sourceLength=audioBuffer.length;
+  const mono=new Float32Array(sourceLength);
+  for(let c=0;c<channels.length;c++)for(let i=0;i<sourceLength;i++)mono[i]+=channels[c][i]/channels.length;
+  if(sourceRate===targetRate)return mono;
+  const length=Math.max(1,Math.floor(sourceLength*targetRate/sourceRate)),out=new Float32Array(length),ratio=sourceRate/targetRate;
+  for(let i=0;i<length;i++){const pos=i*ratio,left=Math.floor(pos),right=Math.min(left+1,sourceLength-1),mix=pos-left;out[i]=mono[left]*(1-mix)+mono[right]*mix}
+  return out;
+}
+function measureSilence(samples,rate=16000){
+  const frame=Math.max(1,Math.floor(rate*.02));let silent=0,total=0;
+  for(let i=0;i<samples.length;i+=frame){const end=Math.min(samples.length,i+frame);let sum=0;for(let j=i;j<end;j++)sum+=samples[j]*samples[j];const rms=Math.sqrt(sum/Math.max(1,end-i));if(rms<.006)silent++;total++}
+  return total?Math.round(silent/total*100):0;
+}
+async function classifyClip(clip){
+  const url="/api/wav/"+encodeURIComponent(clip.stem)+"/"+encodeURIComponent(clip.segment.wav)+"?auto="+Date.now();
+  const response=await fetch(url);if(!response.ok)throw new Error("Could not load clip audio.");
+  const bytes=await response.arrayBuffer();
+  const AudioCtx=window.AudioContext||window.webkitAudioContext;
+  if(!AudioCtx)throw new Error("This browser does not support audio decoding.");
+  const context=new AudioCtx();
+  let decoded;
+  try{decoded=await context.decodeAudioData(bytes)}finally{await context.close().catch(()=>{})}
+  const samples=resampleMono(decoded,16000),silencePercent=measureSilence(samples);
+  const inputName=yamnetSession.inputNames[0],outputName=yamnetSession.outputNames[0];
+  const tensor=new window.ort.Tensor("float32",samples,[samples.length]);
+  const result=await yamnetSession.run({[inputName]:tensor});
+  const output=result[outputName]||result[yamnetSession.outputNames[0]],data=output.data,dims=output.dims;
+  const classes=Number(dims[dims.length-1])||521,frames=Math.max(1,Math.floor(data.length/classes)),means=new Float64Array(classes);
+  for(let frame=0;frame<frames;frame++)for(let c=0;c<classes;c++)means[c]+=data[frame*classes+c]/frames;
+  const ranked=Array.from(means,(score,index)=>({name:yamnetLabels[index]?.name||("Class "+index),score,index})).sort((a,b)=>b.score-a.score);
+  const speech=Number(means[0]||0);
+  const important=ranked.filter(item=>/^(Music|Singing|Musical instrument|Laughter|Applause|Explosion|Gunshot, gunfire|Sound effect|Siren|Alarm)$/i.test(item.name)&&item.score>=.12);
+  const loudEvent=important.some(item=>item.score>=.2);
+  const lowSpeech=speech<.08;
+  const tooSilent=silencePercent>=65;
+  const status=(loudEvent||lowSpeech||tooSilent)?"suspicious":speech>=.12?"clean":"review";
+  const flags=[];
+  if(loudEvent)flags.push("Possible background sound: "+important.filter(x=>x.score>=.2).map(x=>x.name).join(", "));
+  if(lowSpeech)flags.push("Speech confidence is low.");
+  if(tooSilent)flags.push("Large silent portion: "+silencePercent+"%.");
+  if(!flags.length&&important.length)flags.push("Possible secondary sounds: "+important.map(x=>x.name).join(", "));
+  return {status,speech:Number(speech.toFixed(4)),silencePercent,top:ranked.slice(0,5).map(x=>({name:x.name,score:Number(x.score.toFixed(4))})),flags};
+}
+function renderAutoCheck(check){
+  const el=$("reviewAiReport");
+  if(!check){el.hidden=true;el.textContent="";return}
+  el.hidden=false;el.className="ai-report "+(check.status==="clean"?"good":check.status==="suspicious"?"danger":"warning");
+  const top=(check.top||[]).slice(0,4).map(x=>x.name+" "+Math.round(Number(x.score)*100)+"%").join(" · ");
+  const flags=(check.flags||[]).join(" ");
+  el.innerHTML="<strong>"+(check.status==="clean"?"Automatic check: likely clean":check.status==="suspicious"?"Automatic check: suspicious audio":"Automatic check: listen carefully")+"</strong><div>Speech score: "+Math.round(Number(check.speech)*100)+"% · Silent: "+Number(check.silencePercent||0)+"%</div><div class='ai-detail'>"+(flags||"No strong sound issue detected.")+"</div><div class='ai-detail'>Top sounds: "+top+"</div><div class='ai-detail'>YAMNet is a screening model, not a final judge.</div>";
+}
+function setAutoCheckProgress(done,total,message){
+  const percent=total?Math.round(done/total*100):0;
+  $("autoCheckProgress").hidden=false;$("autoCheckFill").style.width=percent+"%";
+  $("autoCheckPercent").textContent=percent+"%";$("autoCheckStage").textContent="Checking clips · "+done+"/"+total;
+  $("autoCheckStatus").textContent=message;
+}
+async function autoCheckAll(){
+  if(autoChecking)return;
+  autoChecking=true;const button=$("autoCheckBtn");button.disabled=true;button.textContent="Checking…";
+  let done=0,clean=0,suspicious=0,review=0,failed=0,cursor="";
+  $("autoCheckProgress").hidden=false;
+  try{
+    await loadYamnet();
+    const first=await api("/api/review/next");
+    const total=first.total;
+    if(!total){setAutoCheckProgress(0,0,"No pending clips to check.");toast("No pending clips.");return}
+    setAutoCheckProgress(0,total,"Model ready. Analyzing locally on this device…");
+    while(true){
+      const url="/api/review/next"+(cursor?"?after="+encodeURIComponent(cursor):"");
+      const data=cursor?await api(url):first,clip=data.clip;
+      if(!clip)break;
+      cursor=clip.stem+"/"+clip.id;
+      try{
+        const result=await classifyClip(clip);
+        await api("/api/auto-check",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({stem:clip.stem,id:clip.id,start:clip.segment.start,end:clip.segment.end,result})});
+        if(result.status==="clean")clean++;else if(result.status==="suspicious")suspicious++;else review++;
+      }catch(error){
+        failed++;
+        await api("/api/auto-check",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({stem:clip.stem,id:clip.id,start:clip.segment.start,end:clip.segment.end,result:{status:"error",flags:[error.message]}})}).catch(()=>{});
+      }
+      done++;setAutoCheckProgress(done,total,"Clean "+clean+" · Suspicious "+suspicious+" · Listen "+review+" · Failed "+failed+" · "+clip.stem+" #"+clip.id);
+    }
+    $("autoCheckStage").textContent="Automatic check complete";
+    $("autoCheckStatus").textContent=clean+" likely clean · "+suspicious+" suspicious · "+review+" need listening · "+failed+" failed. Nothing was deleted or verified.";
+    toast("Automatic audio check completed.");
+    refreshDashboard();
+  }catch(error){$("autoCheckStatus").textContent=error.message;toast(error.message)}
+  finally{autoChecking=false;button.disabled=false;button.textContent="Auto-check pending clips"}
 }
 async function previewCurrentReview(){
   if(!currentReview)return;
