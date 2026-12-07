@@ -82,6 +82,8 @@ function renderClips(data){
     top.append(id,status);
     const audio=document.createElement("audio");audio.controls=true;audio.preload="none";
     audio.src="/api/wav/"+encodeURIComponent(activeStem)+"/"+encodeURIComponent(s.wav)+"?v="+encodeURIComponent(data.updated||"");
+    const wave=document.createElement("canvas");wave.className="waveform";wave.height=64;wave.setAttribute("aria-label","Audio waveform");wave.title="Audio waveform";wave.style.width="100%";
+    fetch("/api/waveform/"+encodeURIComponent(activeStem)+"/"+encodeURIComponent(s.wav)).then(r=>r.ok?r.json():Promise.reject()).then(w=>{const ctx=wave.getContext("2d"),width=wave.clientWidth||600;wave.width=width;ctx.clearRect(0,0,width,64);ctx.fillStyle="#d4f477";const step=width/w.peaks.length;w.peaks.forEach((p,i)=>{const h=Math.max(2,p*56);ctx.fillRect(i*step,32-h/2,Math.max(1,step-1),h)})}).catch(()=>{});
     const editor=document.createElement("div");editor.className="clip-editor";
     const startLabel=document.createElement("label");startLabel.textContent="Start (seconds)";
     const start=document.createElement("input");start.type="number";start.min="0";start.step="0.01";start.value=Number(s.start).toFixed(2);startLabel.append(start);
@@ -120,7 +122,7 @@ function renderClips(data){
     const quality=document.createElement("button");quality.className="quiet";quality.textContent="Check audio quality";
     const report=document.createElement("div");report.className="quality-report";report.hidden=true;
     quality.addEventListener("click",async()=>{quality.disabled=true;quality.textContent="Analyzing…";try{const q=await api("/api/clips/"+encodeURIComponent(activeStem)+"/"+s.id+"/quality");report.hidden=false;report.textContent=(q.status==="good"?"✓ No obvious issues detected.":"⚠ "+q.issues.join(" "))+ " Duration: "+q.duration.toFixed(2)+"s"+(q.mean_volume!==null?" · Mean: "+q.mean_volume+" dB":"")+(q.peak_volume!==null?" · Peak: "+q.peak_volume+" dB":"");report.className="quality-report "+q.status}catch(e){toast(e.message)}finally{quality.disabled=false;quality.textContent="Check audio quality"}});
-    actions.append(save,verify,remove,quality);card.append(top,audio,editor,actions,report);root.append(card);
+    actions.append(save,verify,remove,quality);card.append(top,audio,wave,editor,actions,report);root.append(card);
   }
   const deleted=(data.deletedSegments||[]).filter(item=>item.id);
   const deletedWrap=$("deletedClips"),deletedList=$("deletedList");deletedList.innerHTML="";deletedWrap.hidden=!deleted.length;
