@@ -189,16 +189,29 @@ function renderAutoCheckReportRows(){
           const endInput=document.createElement("input");endInput.type="number";endInput.min="0";endInput.step="0.01";endInput.value=Number(segment.end).toFixed(2);endLabel.appendChild(endInput);
           const textLabel=document.createElement("label");textLabel.className="report-text-label";textLabel.textContent="Transcript";
           const textInput=document.createElement("textarea");textInput.rows=3;textInput.maxLength=2000;textInput.value=segment.text||"";textLabel.appendChild(textInput);
+          const preview=document.createElement("button");preview.type="button";preview.className="quiet";preview.textContent="Preview timing";
           const save=document.createElement("button");save.type="button";save.className="primary";save.textContent="Save changes";
           const cancel=document.createElement("button");cancel.type="button";cancel.className="quiet";cancel.textContent="Cancel";
-          const editorActions=document.createElement("div");editorActions.className="report-actions";editorActions.append(save,cancel);
-          editor.append(startLabel,endLabel,textLabel,editorActions);article.appendChild(editor);
-          cancel.addEventListener("click",()=>editor.remove());
+          const previewAudio=document.createElement("audio");previewAudio.controls=true;previewAudio.preload="none";previewAudio.className="report-preview-audio";previewAudio.hidden=true;
+          let previewUrl="";
+          const editorActions=document.createElement("div");editorActions.className="report-actions";editorActions.append(preview,save,cancel);
+          editor.append(startLabel,endLabel,textLabel,editorActions,previewAudio);article.appendChild(editor);
+          const clearPreview=()=>{previewAudio.pause();if(previewUrl)URL.revokeObjectURL(previewUrl);previewUrl="";previewAudio.removeAttribute("src");previewAudio.load();previewAudio.hidden=true};
+          cancel.addEventListener("click",()=>{clearPreview();editor.remove()});
+          preview.addEventListener("click",async()=>{
+            preview.disabled=true;preview.textContent="Generating preview…";
+            try{
+              const response=await fetch("/api/clips/"+encodeURIComponent(stem)+"/"+encodeURIComponent(clipId)+"/preview",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({start:Number(startInput.value),end:Number(endInput.value)})});
+              if(!response.ok){const error=await response.json().catch(()=>({}));throw new Error(error.error||"Could not generate preview")}
+              const blob=await response.blob();clearPreview();previewUrl=URL.createObjectURL(blob);previewAudio.src=previewUrl;previewAudio.hidden=false;await previewAudio.play().catch(()=>{});toast("Preview ready. Listen before saving.");
+            }catch(error){toast(error.message)}
+            finally{preview.disabled=false;preview.textContent="Preview timing"}
+          });
           save.addEventListener("click",async()=>{
             save.disabled=true;save.textContent="Saving…";
             try{
               const result=await api("/api/clips/"+encodeURIComponent(stem)+"/"+encodeURIComponent(clipId)+"/edit",{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({start:Number(startInput.value),end:Number(endInput.value),text:textInput.value})});
-              audio.src="/api/wav/"+encodeURIComponent(stem)+"/"+encodeURIComponent(result.segment.wav)+"?v="+Date.now();audio.load();
+              clearPreview();audio.src="/api/wav/"+encodeURIComponent(stem)+"/"+encodeURIComponent(result.segment.wav)+"?v="+Date.now();audio.load();
               toast("Clip text and timing updated.");await loadAutoCheckReport();refreshDashboard();refreshHfUploadStatus();
             }catch(error){toast(error.message);save.disabled=false;save.textContent="Save changes"}
           });
