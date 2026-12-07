@@ -74,6 +74,7 @@ function renderClips(data){
   const root=$("clips");root.innerHTML="";
   const segments=data.segments||[];
   $("clipStats").textContent=(data.verifiedCount||0)+" verified · "+segments.length+" awaiting review";
+  if(!segments.length){const empty=document.createElement("div");empty.className="empty";empty.textContent="All clips in this recording have been reviewed. Verified clips are safely stored in the archive.";root.append(empty)}
   refreshHfUploadStatus();
   for(const s of segments){
     const card=document.createElement("div");card.className="clip";
@@ -111,7 +112,7 @@ function renderClips(data){
       try{
         const next=s.state==="verified"?"pending":"verified";
         await api("/api/clips/"+encodeURIComponent(activeStem)+"/"+s.id,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({state:next})});
-        await loadClips(activeStem);refresh();refreshHfUploadStatus();
+        toast(next==="verified"?"Verified clip saved to archive.":"Clip returned to review queue.");await loadClips(activeStem);refresh();refreshHfUploadStatus();
       }catch(e){toast(e.message);verify.disabled=false}
     });
     const remove=document.createElement("button");remove.className="delete-clip";remove.textContent="Delete clip";
