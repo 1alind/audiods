@@ -24,12 +24,12 @@ function renderProgress(task){
   fill.style.width=percent+"%";
   bar.setAttribute("aria-valuenow",String(percent));
   $("progressPercent").textContent=percent+"%";
-  $("progressStage").textContent=task.phase==="downloading"?"Downloading source files":task.phase==="processing"?"Creating WAV clips":task.phase==="complete"?"Completed":task.phase==="error"?"Stopped":"Preparing";
-  $("progressMessage").textContent=task.message+(task.current?" · "+task.current:"");
+  $("progressStage").textContent=task.phase==="downloading"?"Downloading source files":task.phase==="processing"?"Creating WAV clips":task.phase==="complete"?"Completed":task.phase==="complete_with_errors"?"Completed with warnings":task.phase==="error"?"Stopped":"Preparing";
+  $("progressMessage").textContent=task.message+(task.current?" · "+task.current:"")+(task.error?" · "+task.error:"");
   $("hfDownloadBtn").disabled=!!task.running;
-  $("hfDownloadBtn").textContent=task.running?"Working…":task.phase==="complete"?"Run again":"Download & process all";
-  if(task.phase==="complete"){$("hfCount").textContent="Ready";refresh()}
-  if(task.phase==="error")toast(task.error||task.message);
+  $("hfDownloadBtn").textContent=task.running?"Working…":(task.phase==="complete"||task.phase==="complete_with_errors")?"Run again":"Download & process all";
+  if(task.phase==="complete"||task.phase==="complete_with_errors"){$("hfCount").textContent="Ready";refresh()}
+  if(task.phase==="error"||task.phase==="complete_with_errors")toast(task.error||task.message);
 }
 async function refreshAutoStatus(){
   try{
