@@ -19,6 +19,12 @@
     <p class="sub">Download the MP3 and matching SRT files from Hugging Face. AudioDS cuts every subtitle into a separate WAV directly on your Android device.</p>
   </section>
 
+  <section class="panel review-launch">
+    <div><span class="step">02</span><h2>Review all clips</h2><p class="muted">One clip at a time, across every recording.</p></div>
+    <div class="review-launch-actions"><span id="pendingCount" class="muted">Checking pending clips…</span><button id="startReview" class="primary">Start reviewing</button></div>
+    <div class="hf-upload-row"><span id="hfUploadStatus" class="muted">Hugging Face upload: checking…</span><button id="uploadVerifiedBtn" class="quiet" disabled>Upload verified clips</button></div>
+  </section>
+
   <section class="panel dashboard-panel">
     <div class="section-head"><div><span class="step">TTS</span><h2>Dataset overview</h2></div><button id="dashboardRefresh" class="quiet">Refresh stats</button></div>
     <div class="stats-grid">
@@ -39,12 +45,6 @@
       <div class="progress-track" role="progressbar" aria-label="Dataset preparation progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progressBar"><div id="progressFill" class="progress-fill"></div></div>
       <p id="progressMessage" class="muted">Starting…</p>
     </div>
-  </section>
-
-  <section class="panel review-launch">
-    <div><span class="step">02</span><h2>Review all clips</h2><p class="muted">One clip at a time, across every recording.</p></div>
-    <div class="review-launch-actions"><span id="pendingCount" class="muted">Checking pending clips…</span><button id="startReview" class="primary">Start reviewing</button></div>
-    <div class="hf-upload-row"><span id="hfUploadStatus" class="muted">Hugging Face upload: checking…</span><button id="uploadVerifiedBtn" class="quiet" disabled>Upload verified clips</button></div>
   </section>
 
   <section class="panel single-review" id="clipsPanel" hidden>
