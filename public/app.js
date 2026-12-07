@@ -8,101 +8,10 @@ $("hfDownloadBtn").addEventListener("click",downloadHuggingFace);
 $("uploadVerifiedBtn").addEventListener("click",uploadVerified);
 $("startReview").addEventListener("click",()=>startReview());
 $("autoCheckBtn").addEventListener("click",autoCheckAll);
-$("youtubeSubtitleBtn").addEventListener("click",downloadYoutubeSubtitles);
-$("youtubeMatchBtn").addEventListener("click",matchYoutubeSubtitles);
 $("reviewSave").addEventListener("click",saveCurrentReview);
 $("reviewPreview").addEventListener("click",previewCurrentReview);
 $("reviewDelete").addEventListener("click",deleteCurrentReview);
 $("reviewSkip").addEventListener("click",skipCurrentReview);
-function renderYoutubeSubtitleTask(task){
-  const wrap=$("youtubeSubtitleProgress"),percent=Math.max(0,Math.min(100,Number(task.percent)||0));
-  wrap.hidden=task.phase==="idle";
-  $("youtubeSubtitleFill").style.width=percent+"%";
-  $("youtubeSubtitlePercent").textContent=percent+"%";
-  $("youtubeSubtitleStage").textContent=task.phase==="listing"?"Listing channel videos":task.phase==="checking"?"Checking tracks":task.phase==="downloading"?"Downloading subtitles":task.phase==="complete"?"Completed":task.phase==="error"?"Stopped":"Preparing";
-  $("youtubeSubtitleMessage").textContent=(task.message||"")+(task.current?" · "+task.current:"");
-  if(task.results?.length){
-    const box=$("youtubeSubtitleResults");box.hidden=false;box.replaceChildren();
-    for(const item of task.results){
-      const card=document.createElement("div");card.className="youtube-result";
-      const title=document.createElement("strong");title.textContent=item.title||item.url||"Video";card.append(title);
-      const detail=document.createElement("p");detail.className="muted";
-      const duration=item.duration==null?"Duration unavailable":Math.floor(item.duration/60)+"m "+String(Math.floor(item.duration%60)).padStart(2,"0")+"s";
-      detail.textContent=item.error||item.skipReason?((item.error||"Skipped: "+item.skipReason)+" · "+duration):("Manual: "+(item.manual?.length||0)+" language(s) · Automatic: "+(item.automatic?.length||0)+" language(s) · "+duration);
-      card.append(detail);
-      if(item.id){const id=document.createElement("small");id.textContent="Video ID: "+item.id;card.append(id)}
-      box.append(card);
-    }
-  }
-  if(!task.running&&task.phase==="complete"){
-    const ok=(task.results||[]).filter(x=>!x.error).length;
-    $("youtubeSubtitleStatus").textContent=ok+" / "+(task.total||task.results?.length||0)+" video(s) processed. Subtitle files saved locally.";
-  }else if(task.phase==="error")$("youtubeSubtitleStatus").textContent=task.error||task.message;
-}
-async function downloadYoutubeSubtitles(){
-  const button=$("youtubeSubtitleBtn"),urls=$("youtubeUrls").value.trim()||"https://www.youtube.com/@haithamtalaatenglish9895/videos";
-  button.disabled=true;button.textContent="Starting…";
-  try{
-    await api("/api/youtube-subtitles/start",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({urls})});
-    let task;
-    do{
-      await new Promise(resolve=>setTimeout(resolve,900));
-      task=await api("/api/youtube-subtitles/status");
-      renderYoutubeSubtitleTask(task);
-    }while(task.running);
-    if(task.phase==="error")throw new Error(task.error||task.message);
-    const failed=(task.results||[]).filter(x=>x.error).length;
-    toast("Subtitle download finished"+(failed?" · "+failed+" video(s) need attention":""));
-  }catch(error){$("youtubeSubtitleStatus").textContent=error.message;toast(error.message)}
-  finally{button.disabled=false;button.textContent="Download subtitles"}
-}
-
-
-async function matchYoutubeSubtitles(){
-  const button=$("youtubeMatchBtn"),box=$("youtubeMatchResults");
-  button.disabled=true;button.textContent="Comparing…";box.hidden=false;box.replaceChildren();
-  try{
-    const result=await api("/api/youtube-subtitles/match");
-    const summary=document.createElement("p");summary.className="muted";
-    summary.textContent="Compared "+result.recordings+" recordings against "+result.tracks+" downloaded subtitle tracks. Matches are ranked by transcript word overlap.";
-    box.append(summary);
-    for(const item of result.matches){
-      const card=document.createElement("div");card.className="youtube-result";
-      const title=document.createElement("strong");title.textContent=item.recording;card.append(title);
-      const best=item.best;
-      const detail=document.createElement("p");detail.className="muted";
-      detail.textContent=best.title+" · "+best.language+" · "+best.kind+" · Similarity "+Math.round(best.score*100)+"% · "+best.matchedWords+"/"+best.sourceWords+" source words";
-      card.append(detail);
-      const link=document.createElement("a");link.href=best.url;link.target="_blank";link.rel="noopener";link.textContent="Open matched YouTube video";card.append(link);
-      if(best.score<0.12){const warn=document.createElement("small");warn.textContent="Weak match. Check manually before using it.";card.append(warn)}
-      const diff=item.difference;
-      if(diff&&diff.available){
-        const stats=document.createElement("p");stats.className="diff-stats";
-        stats.textContent="Same: "+diff.matched+" · Only in SRT: "+diff.removed+" · Only in YouTube: "+diff.added;
-        card.append(stats);
-        if(diff.timing){const timing=document.createElement("small");const offset=diff.timing.medianOffset;timing.className="diff-timing";timing.textContent="Median subtitle timing offset: "+(offset>0?"+":"")+offset.toFixed(2)+"s (YouTube vs SRT, "+diff.timing.samples+" matched words)";card.append(timing)}
-        const legend=document.createElement("div");legend.className="diff-legend";legend.textContent="Red = only in SRT · Green = only in YouTube";card.append(legend);
-        const comparison=document.createElement("div");comparison.className="diff-comparison";
-        for(const side of ["srt","youtube"]){
-          const section=document.createElement("section");section.className="diff-side";
-          const heading=document.createElement("strong");heading.textContent=side==="srt"?"Original SRT":"YouTube VTT";section.append(heading);
-          const text=document.createElement("div");text.className="diff-text";
-          for(const run of diff.runs){
-            if(side==="srt"&&run.type==="added")continue;
-            if(side==="youtube"&&run.type==="removed")continue;
-            const span=document.createElement("span");span.className=run.type==="same"?"diff-word":run.type==="removed"?"diff-word removed":"diff-word added";
-            span.textContent=run.words.join(" ")+" ";text.append(span);
-          }
-          section.append(text);comparison.append(section);
-        }
-        card.append(comparison);
-      }else if(diff){const note=document.createElement("small");note.textContent=diff.reason||"Text diff unavailable.";card.append(note)}
-      box.append(card);
-    }
-  }catch(error){const p=document.createElement("p");p.className="muted";p.textContent=error.message;box.append(p)}
-  finally{button.disabled=false;button.textContent="Match subtitles to recordings"}
-}
-
 async function refreshHfUploadStatus(){
   try{const s=await api("/api/hf/status");
     $("hfUploadStatus").textContent=s.configured?`${s.verified} verified clips ready · destination ${s.repo}/verified_clips`:`${s.verified} verified clips · set HF_TOKEN in Termux to enable uploads`;
