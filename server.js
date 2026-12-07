@@ -470,6 +470,15 @@ async function runLocalAutoCheck() {
   } catch(error){localCheckTask.phase="error";localCheckTask.error=error.message;localCheckTask.message=error.message;}
   finally{localCheckTask.running=false;localCheckTask.updated=Date.now();}
 }
+app.get("/api/auto-check/report",async(_req,res)=>{
+  try{
+    const store=await readAutoChecks(),clips=store.clips||{},results=Object.entries(clips).map(([key,value])=>({key,...value}));
+    const counts={clean:0,suspicious:0,review:0,error:0};
+    for(const item of results)if(Object.prototype.hasOwnProperty.call(counts,item.status))counts[item.status]++;
+    results.sort((a,b)=>a.key.localeCompare(b.key,undefined,{numeric:true}));
+    res.json({total:results.length,counts,results});
+  }catch(error){res.status(500).json({error:error.message||"Unable to build automatic check report."})}
+});
 app.get("/api/auto-check/status",(_req,res)=>res.json(localCheckTask));
 app.post("/api/auto-check/run",(_req,res)=>{
   if(!localCheckTask.running)runLocalAutoCheck();
