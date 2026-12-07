@@ -147,6 +147,36 @@ function renderAutoCheck(check){
   line("YAMNet speech score: "+Math.round(Number(check.speech)*100)+"% · Silent: "+Number(check.silencePercent||0)+"%");
   line(flags||"No strong sound issue detected.");line("Top sounds: "+top);line("AI screening is not a final judge. Listen before accepting.");
 }
+async function loadAutoCheckReport(){
+  const panel=$("autoCheckReport"),summary=$("reportSummary"),rows=$("reportRows");
+  try{
+    const report=await api("/api/auto-check/report");
+    panel.hidden=false;
+    $("reportChecked").textContent=report.total+" clips checked";
+    summary.replaceChildren();
+    [["Clean",report.counts.clean],["Suspicious",report.counts.suspicious],["Needs review",report.counts.review],["Failed",report.counts.error]].forEach(([label,count])=>{
+      const card=document.createElement("div");card.className="report-stat "+label.toLowerCase().replace(/\\s+/g,"-");
+      const value=document.createElement("strong");value.textContent=count;
+      const caption=document.createElement("span");caption.textContent=label;
+      card.append(value,caption);summary.appendChild(card);
+    });
+    rows.replaceChildren();
+    if(!report.results.length){const empty=document.createElement("p");empty.className="muted";empty.textContent="No automatic check results yet.";rows.appendChild(empty);return}
+    report.results.forEach(item=>{
+      const article=document.createElement("article");article.className="report-row "+item.status;
+      const head=document.createElement("div");head.className="report-row-head";
+      const name=document.createElement("strong");name.textContent=item.key;
+      const state=document.createElement("span");state.textContent=item.status==="clean"?"Likely clean":item.status==="suspicious"?"Suspicious":item.status==="error"?"Failed":"Review";
+      head.append(name,state);article.appendChild(head);
+      const detail=document.createElement("p");detail.textContent="Speech "+Math.round(Number(item.speech||0)*100)+"% · Silence "+Number(item.silencePercent||0)+"%";
+      article.appendChild(detail);
+      const flags=[...(item.flags||[])];if(flags.length){const note=document.createElement("p");note.textContent=flags.join(" ");article.appendChild(note)}
+      const sounds=(item.top||[]).slice(0,3).map(x=>x.name+" "+Math.round(Number(x.score||0)*100)+"%").join(" · ");
+      if(sounds){const top=document.createElement("p");top.textContent="Top sounds: "+sounds;article.appendChild(top)}
+      rows.appendChild(article);
+    });
+  }catch(error){panel.hidden=false;rows.textContent="Could not load report: "+error.message}
+}
 function setAutoCheckProgress(done,total,message){
   const percent=total?Math.round(done/total*100):0;
   $("autoCheckProgress").hidden=false;$("autoCheckFill").style.width=percent+"%";
@@ -170,7 +200,7 @@ async function autoCheckAll(){
     $("autoCheckStage").textContent="Automatic check complete";
     $("autoCheckStatus").textContent=state.message||"Checks complete. Nothing was deleted or verified.";
     if(currentReview){const saved=await api("/api/auto-check/"+encodeURIComponent(currentReview.stem)+"/"+encodeURIComponent(currentReview.id));currentReview.autoCheck=saved.check;renderAutoCheck(saved.check);}
-    refreshDashboard();toast("Termux audio checks complete.");
+    await loadAutoCheckReport();refreshDashboard();toast("Termux audio checks complete.");
   }catch(error){$("autoCheckStatus").textContent=error.message;toast(error.message);}
   finally{autoChecking=false;button.disabled=false;button.textContent="Auto-check all clips";}
 }
@@ -230,4 +260,4 @@ async function skipCurrentReview(){
   await advanceReview("skip");
 }
 
-refresh();refreshDashboard();refreshHuggingFace();refreshAutoStatus();refreshHfUploadStatus();
+refresh();refreshDashboard();refreshHuggingFace();refreshAutoStatus();refreshHfUploadStatus();api("/api/auto-check/status").then(s=>{if(s.phase==="complete"||s.phase==="complete_with_errors")loadAutoCheckReport()}).catch(()=>{});
