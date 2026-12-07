@@ -75,6 +75,26 @@ async function matchYoutubeSubtitles(){
       card.append(detail);
       const link=document.createElement("a");link.href=best.url;link.target="_blank";link.rel="noopener";link.textContent="Open matched YouTube video";card.append(link);
       if(best.score<0.12){const warn=document.createElement("small");warn.textContent="Weak match. Check manually before using it.";card.append(warn)}
+      const diff=item.difference;
+      if(diff&&diff.available){
+        const stats=document.createElement("p");stats.className="diff-stats";
+        stats.textContent="Same: "+diff.matched+" · Only in SRT: "+diff.removed+" · Only in YouTube: "+diff.added;
+        card.append(stats);
+        if(diff.timing){const timing=document.createElement("small");const offset=diff.timing.medianOffset;timing.className="diff-timing";timing.textContent="Median subtitle timing offset: "+(offset>0?"+":"")+offset.toFixed(2)+"s (YouTube vs SRT, "+diff.timing.samples+" matched words)";card.append(timing)}
+        const legend=document.createElement("div");legend.className="diff-legend";legend.textContent="Red = only in SRT · Green = only in YouTube";card.append(legend);
+        for(const side of ["srt","youtube"]){
+          const section=document.createElement("section");section.className="diff-side";
+          const heading=document.createElement("strong");heading.textContent=side==="srt"?"Original SRT":"YouTube VTT";section.append(heading);
+          const text=document.createElement("div");text.className="diff-text";
+          for(const run of diff.runs){
+            if(side==="srt"&&run.type==="added")continue;
+            if(side==="youtube"&&run.type==="removed")continue;
+            const span=document.createElement("span");span.className=run.type==="same"?"diff-word":run.type==="removed"?"diff-word removed":"diff-word added";
+            span.textContent=run.words.join(" ")+" ";text.append(span);
+          }
+          section.append(text);card.append(section);
+        }
+      }else if(diff){const note=document.createElement("small");note.textContent=diff.reason||"Text diff unavailable.";card.append(note)}
       box.append(card);
     }
   }catch(error){const p=document.createElement("p");p.className="muted";p.textContent=error.message;box.append(p)}
