@@ -525,7 +525,6 @@ app.get("/api/dashboard", async (_req,res) => {
   }
   res.json({recordings:items.length,clips,verified,pending,deleted,speakers:speakers.size,verified_seconds:Number(seconds.toFixed(2)),verified_hours:Number((seconds/3600).toFixed(2))});
 });
-\n
 app.get("/api/validate", async (_req,res) => {
   try {
     const issues=[], seenText=new Map();let checked=0,verified=0,totalSeconds=0;
