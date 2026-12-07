@@ -147,16 +147,16 @@ function renderAutoCheck(check){
   line("YAMNet speech score: "+Math.round(Number(check.speech)*100)+"% · Silent: "+Number(check.silencePercent||0)+"%");
   line(flags||"No strong sound issue detected.");line("Top sounds: "+top);line("AI screening is not a final judge. Listen before accepting.");
 }
-let reportErrorsOnly=false,latestAutoCheckReport=null;
-$("reportErrorsBtn").addEventListener("click",()=>{reportErrorsOnly=!reportErrorsOnly;renderAutoCheckReportRows();});
+let reportSuspiciousOnly=false,latestAutoCheckReport=null;
+$("reportErrorsBtn").addEventListener("click",()=>{reportSuspiciousOnly=!reportSuspiciousOnly;renderAutoCheckReportRows();});
 function renderAutoCheckReportRows(){
   const rows=$("reportRows"),report=latestAutoCheckReport;
   if(!report)return;
-  const failed=(report.results||[]).filter(item=>item.status==="error");
-  $("reportErrorsBtn").textContent=reportErrorsOnly?"View all clips":"View failed clips ("+failed.length+")";
-  const shown=reportErrorsOnly?failed:(report.results||[]);
+  const suspicious=(report.results||[]).filter(item=>item.status==="suspicious");
+  $("reportErrorsBtn").textContent=reportSuspiciousOnly?"View all clips":"View suspicious clips ("+suspicious.length+")";
+  const shown=reportSuspiciousOnly?suspicious:(report.results||[]);
   rows.replaceChildren();
-  if(!shown.length){const empty=document.createElement("p");empty.className="muted";empty.textContent=reportErrorsOnly?"No failed clips.":"No automatic check results yet.";rows.appendChild(empty);return}
+  if(!shown.length){const empty=document.createElement("p");empty.className="muted";empty.textContent=reportSuspiciousOnly?"No suspicious clips.":"No automatic check results yet.";rows.appendChild(empty);return}
   shown.forEach(item=>{
     const article=document.createElement("article");article.className="report-row "+item.status;
     const head=document.createElement("div");head.className="report-row-head";
@@ -167,11 +167,11 @@ function renderAutoCheckReportRows(){
     const flags=[...(item.flags||[])];if(flags.length){const note=document.createElement("p");note.textContent=flags.join(" ");article.appendChild(note)}
     const sounds=(item.top||[]).slice(0,3).map(x=>x.name+" "+Math.round(Number(x.score||0)*100)+"%").join(" · ");
     if(sounds){const top=document.createElement("p");top.textContent="Top sounds: "+sounds;article.appendChild(top)}
-    if(item.status==="error"){
+    if(item.status==="suspicious"){
       const parts=String(item.key||"").split("/"),clipId=parts.pop(),stem=parts.join("/");
       const audio=document.createElement("audio");audio.controls=true;audio.preload="none";audio.className="report-audio";
       audio.src="/api/wav/"+encodeURIComponent(stem)+"/"+encodeURIComponent(clipId+".wav");
-      audio.setAttribute("aria-label","Listen to failed clip "+item.key);
+      audio.setAttribute("aria-label","Listen to suspicious clip "+item.key);
       article.appendChild(audio);
     }
     rows.appendChild(article);
