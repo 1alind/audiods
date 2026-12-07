@@ -88,3 +88,6 @@ footer{display:flex;justify-content:space-between;gap:12px;padding:18px 3px 35px
 .progress-track{height:13px;border-radius:99px;overflow:hidden;background:#34435f;border:1px solid #52617c}
 .progress-fill{height:100%;width:0;background:linear-gradient(90deg,#a9d94b,var(--accent));border-radius:99px;transition:width .25s ease;box-shadow:0 0 12px #d4f47755}
 .progress-wrap p{margin:9px 0 0;overflow-wrap:anywhere}
+
+.queue-actions{display:flex;align-items:center;gap:12px}
+@media(max-width:620px){.queue-actions{flex-wrap:wrap;justify-content:flex-end}}
