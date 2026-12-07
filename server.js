@@ -571,20 +571,63 @@ app.delete("/api/clips/:stem/:id", async (req, res) => {
     res.json({ ok: true, deleted: req.params.id, remaining: data.segments.length, verified });
   } catch (error) { res.status(500).json({ error: error.message || "Unable to delete clip." }); }
 });
+app.get("/api/clips/:stem/:id/details", async (req, res) => {
+  try {
+    const stem = safeName(req.params.stem), id = String(req.params.id || "");
+    if (!/^\d{5}$/.test(id)) return res.status(400).json({ error: "Invalid clip ID." });
+    const data = await readJson(path.join(outputDir(stem), "segments.json"), null);
+    if (!data) return res.status(404).json({ error: "Recording not found." });
+    let segment = (data.segments || []).find(item => item.id === id), verified = false;
+    if (!segment) {
+      segment = (await readVerified()).clips.find(item => item.stem === stem && item.id === id);
+      verified = !!segment;
+    }
+    if (!segment) return res.status(404).json({ error: "Clip not found." });
+    res.json({ segment, verified });
+  } catch (error) { res.status(500).json({ error: error.message || "Unable to load clip." }); }
+});
+app.delete("/api/clips/:stem/:id/permanent", async (req, res) => {
+  try {
+    const stem = safeName(req.params.stem), id = String(req.params.id || "");
+    if (!/^\d{5}$/.test(id)) return res.status(400).json({ error: "Invalid clip ID." });
+    const manifestPath = path.join(outputDir(stem), "segments.json");
+    const data = await readJson(manifestPath, null);
+    if (!data) return res.status(404).json({ error: "Recording not found." });
+    const archive = await readVerified();
+    const pendingIndex = (data.segments || []).findIndex(item => item.id === id);
+    const archivedIndex = archive.clips.findIndex(item => item.stem === stem && item.id === id);
+    const deletedIndex = (data.deletedSegments || []).findIndex(item => item.id === id);
+    if (pendingIndex < 0 && archivedIndex < 0 && deletedIndex < 0) return res.status(404).json({ error: "Clip not found." });
+    if (pendingIndex >= 0) data.segments.splice(pendingIndex, 1);
+    if (deletedIndex >= 0) data.deletedSegments.splice(deletedIndex, 1);
+    if (archivedIndex >= 0) archive.clips.splice(archivedIndex, 1);
+    await fs.rm(path.join(outputDir(stem), id + ".wav"), { force: true });
+    const checks = await readAutoChecks();
+    delete checks.clips[verifiedKey(stem, id)];
+    await writeJson(AUTO_CHECK_FILE, checks);
+    await writeJson(manifestPath, { ...data, updated: new Date().toISOString() });
+    await writeVerified(archive);
+    const verified = await buildMetadata();
+    res.json({ ok: true, deleted: id, verified });
+  } catch (error) { res.status(500).json({ error: error.message || "Unable to permanently delete clip." }); }
+});
 app.patch("/api/clips/:stem/:id/edit", async (req, res) => {
   try {
-    const stem = safeName(req.params.stem);
-    if (!/^\d{5}$/.test(req.params.id)) return res.status(400).json({ error: "Invalid clip ID." });
+    const stem = safeName(req.params.stem), id = String(req.params.id || "");
+    if (!/^\d{5}$/.test(id)) return res.status(400).json({ error: "Invalid clip ID." });
     const manifestPath = path.join(outputDir(stem), "segments.json");
     const data = await readJson(manifestPath, null);
     if (!data) return res.status(404).json({ error: "Recording has not been processed." });
-    const segment = (data.segments || []).find(item => item.id === req.params.id);
+    let segment = (data.segments || []).find(item => item.id === id), archived = false;
+    const archive = await readVerified();
+    if (!segment) {
+      segment = archive.clips.find(item => item.stem === stem && item.id === id);
+      archived = !!segment;
+    }
     if (!segment) return res.status(404).json({ error: "Clip not found." });
     const start = Number(req.body?.start), end = Number(req.body?.end);
     const text = String(req.body?.text ?? "").trim();
-    if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start) {
-      return res.status(400).json({ error: "Enter valid times. End must be after start." });
-    }
+    if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start) return res.status(400).json({ error: "Enter valid times. End must be after start." });
     if (!text || text.length > 2000) return res.status(400).json({ error: "Text must contain 1 to 2000 characters." });
     const source = inputFile(data.source);
     const duration = await getDuration(source);
@@ -592,17 +635,20 @@ app.patch("/api/clips/:stem/:id/edit", async (req, res) => {
     if (Math.abs(start - Number(segment.start)) > 0.001 || Math.abs(end - Number(segment.end)) > 0.001) {
       await makeWav(source, path.join(outputDir(stem), segment.wav), start, end);
     }
-    segment.start = start;
-    segment.end = end;
-    segment.text = text;
-    segment.state = "pending";
+    segment.start = start; segment.end = end; segment.text = text;
+    if (archived) await writeVerified(archive);
     data.updated = new Date().toISOString();
     await writeJson(manifestPath, data);
+    const checks = await readAutoChecks();
+    if (checks.clips[verifiedKey(stem, id)]) {
+      checks.clips[verifiedKey(stem, id)].start = start;
+      checks.clips[verifiedKey(stem, id)].end = end;
+      checks.clips[verifiedKey(stem, id)].editedAt = data.updated;
+      await writeJson(AUTO_CHECK_FILE, checks);
+    }
     const verified = await buildMetadata();
     res.json({ ok: true, segment, updated: data.updated, verified });
-  } catch (error) {
-    res.status(500).json({ error: error.message || "Unable to update clip." });
-  }
+  } catch (error) { res.status(500).json({ error: error.message || "Unable to update clip." }); }
 });
 app.patch("/api/clips/:stem/:id", async (req, res) => {
   try {
