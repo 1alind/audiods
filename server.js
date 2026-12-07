@@ -468,7 +468,7 @@ async function runLocalAutoCheck() {
       localCheckTask.current=item.stem+" #"+item.segment.id;
       const file=path.join(outputDir(item.stem),path.basename(item.segment.wav||""));
       let result;
-      try{localCheckTask.phase="checking";localCheckTask.message="Running YAMNet locally in Termux…";result=await checkClip(file,segment.text);}
+      try{localCheckTask.phase="checking";localCheckTask.message="Running YAMNet locally in Termux…";result=await checkClip(file,item.segment.text);}
       catch(error){result={status:"error",speech:0,speechCoverage:null,silencePercent:0,top:[],flags:[error.message],model:"YAMNet + waveform + transcript heuristics · Termux CPU"};}
       store.clips[verifiedKey(item.stem,item.segment.id)]={start:Number(item.segment.start),end:Number(item.segment.end),checkVersion:3,...result,checkedAt:new Date().toISOString()};
       await writeJson(AUTO_CHECK_FILE,store);
