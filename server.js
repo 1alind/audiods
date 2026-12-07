@@ -389,6 +389,36 @@ app.post("/api/process/:stem", async (req, res) => {
     res.json({ ok: true, ...result, verified });
   } catch (error) { res.status(500).json({ error: error.message }); }
 });
+app.get("/api/review/next", async (req, res) => {
+  try {
+    const items = await allManifests();
+    const queue = [];
+    for (const item of items) {
+      const stem = path.basename(path.dirname(item.file));
+      for (const segment of item.data.segments || []) {
+        if (segment.state === "verified") continue;
+        queue.push({
+          stem, id: segment.id, segment,
+          speaker_id: item.data.speaker_id || "speaker_01",
+          language: item.data.language || "und",
+          source: item.data.source,
+          updated: item.data.updated || ""
+        });
+      }
+    }
+    queue.sort((a,b) => (a.stem + "/" + a.id).localeCompare(b.stem + "/" + b.id));
+    const after = String(req.query.after || "");
+    const index = after ? queue.findIndex(item => (item.stem + "/" + item.id).localeCompare(after) > 0) : 0;
+    const nextIndex = index < 0 ? queue.length : index;
+    res.json({
+      total: queue.length,
+      position: nextIndex < queue.length ? nextIndex + 1 : queue.length,
+      clip: nextIndex < queue.length ? queue[nextIndex] : null
+    });
+  } catch (error) {
+    res.status(500).json({ error: error.message || "Unable to load next clip." });
+  }
+});
 app.get("/api/clips/:stem", async (req, res) => {
   const file = path.join(outputDir(req.params.stem), "segments.json");
   const data = await readJson(file, null);
