@@ -1,5 +1,5 @@
 const $=id=>document.getElementById(id);
-let activeStem=null,pollTimer=null,autoRunning=false,reviewCursor="",currentReview=null,reviewSeen=0,reviewInitialTotal=0,reviewSkipped=0,yamnetSession=null,yamnetLabels=null,autoChecking=false;
+let activeStem=null,pollTimer=null,autoRunning=false,reviewCursor="",currentReview=null,reviewSeen=0,reviewInitialTotal=0,reviewSkipped=0,yamnetSession=null,yamnetLabels=null,sileroVad=null,autoChecking=false;
 function toast(message){const el=$("toast");el.textContent=message;el.classList.add("show");clearTimeout(toast.timer);toast.timer=setTimeout(()=>el.classList.remove("show"),2800)}
 async function api(url,options={}){const response=await fetch(url,options);const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||"Request failed");return data}
 $("dashboardRefresh").addEventListener("click",refreshDashboard);
@@ -144,7 +144,7 @@ async function loadYamnet(){
   if(yamnetSession&&yamnetLabels)return;
   if(!window.ort)throw new Error("ONNX Runtime could not load. Check your internet connection and reload.");
   $("autoCheckStage").textContent="Downloading audio model…";
-  window.ort.env.wasm.wasmPaths="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.24.3/dist/";
+  window.ort.env.wasm.wasmPaths="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/";
   window.ort.env.wasm.numThreads=1;
   const [session,labelsResponse]=await Promise.all([
     window.ort.InferenceSession.create(YAMNET_MODEL_URL,{executionProviders:["wasm"],graphOptimizationLevel:"all"}),
@@ -155,6 +155,10 @@ async function loadYamnet(){
   yamnetLabels=lines.slice(1).map(line=>{const cols=parseCsvLine(line);return {index:Number(cols[0]),name:cols[2]||cols[1]||("Class "+cols[0])}}).sort((a,b)=>a.index-b.index);
   if(yamnetLabels.length<500)throw new Error("YAMNet labels file is incomplete.");
   yamnetSession=session;
+  if(window.vad?.NonRealTimeVAD){
+    try{sileroVad=await window.vad.NonRealTimeVAD.new({model:"v5",baseAssetPath:"https://cdn.jsdelivr.net/npm/@ricky0123/vad-web@0.0.31/dist/",onnxWASMBasePath:"https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/"})}
+    catch(error){console.warn("Silero VAD unavailable; continuing with YAMNet:",error)}
+  }
 }
 function resampleMono(audioBuffer,targetRate=16000){
   const channels=Array.from({length:audioBuffer.numberOfChannels},(_,i)=>audioBuffer.getChannelData(i));
@@ -181,6 +185,8 @@ async function classifyClip(clip){
   let decoded;
   try{decoded=await context.decodeAudioData(bytes)}finally{await context.close().catch(()=>{})}
   const samples=resampleMono(decoded,16000),silencePercent=measureSilence(samples);
+  let speechCoverage=null;
+  if(sileroVad){let speechMs=0;for await(const part of sileroVad.run(samples,16000))speechMs+=Math.max(0,Number(part.end)-Number(part.start));speechCoverage=Math.min(100,Math.round(speechMs/Math.max(1,samples.length/16)*100))}
   const inputName=yamnetSession.inputNames[0],outputName=yamnetSession.outputNames[0];
   const tensor=new window.ort.Tensor("float32",samples,[samples.length]);
   const result=await yamnetSession.run({[inputName]:tensor});
@@ -191,7 +197,7 @@ async function classifyClip(clip){
   const speech=Number(means[0]||0);
   const important=ranked.filter(item=>/^(Music|Singing|Musical instrument|Laughter|Applause|Explosion|Gunshot, gunfire|Sound effect|Siren|Alarm)$/i.test(item.name)&&item.score>=.12);
   const loudEvent=important.some(item=>item.score>=.2);
-  const lowSpeech=speech<.08;
+  const lowSpeech=speech<.06&&(speechCoverage===null||speechCoverage<20);
   const tooSilent=silencePercent>=65;
   const status=(loudEvent||lowSpeech||tooSilent)?"suspicious":speech>=.12?"clean":"review";
   const flags=[];
@@ -199,7 +205,7 @@ async function classifyClip(clip){
   if(lowSpeech)flags.push("Speech confidence is low.");
   if(tooSilent)flags.push("Large silent portion: "+silencePercent+"%.");
   if(!flags.length&&important.length)flags.push("Possible secondary sounds: "+important.map(x=>x.name).join(", "));
-  return {status,speech:Number(speech.toFixed(4)),silencePercent,top:ranked.slice(0,5).map(x=>({name:x.name,score:Number(x.score.toFixed(4))})),flags};
+  return {status,speech:Number(speech.toFixed(4)),speechCoverage,silencePercent,top:ranked.slice(0,5).map(x=>({name:x.name,score:Number(x.score.toFixed(4))})),flags};
 }
 function renderAutoCheck(check){
   const el=$("reviewAiReport");
@@ -207,7 +213,13 @@ function renderAutoCheck(check){
   el.hidden=false;el.className="ai-report "+(check.status==="clean"?"good":check.status==="suspicious"?"danger":"warning");
   const top=(check.top||[]).slice(0,4).map(x=>x.name+" "+Math.round(Number(x.score)*100)+"%").join(" · ");
   const flags=(check.flags||[]).join(" ");
-  el.innerHTML="<strong>"+(check.status==="clean"?"Automatic check: likely clean":check.status==="suspicious"?"Automatic check: suspicious audio":"Automatic check: listen carefully")+"</strong><div>Speech score: "+Math.round(Number(check.speech)*100)+"% · Silent: "+Number(check.silencePercent||0)+"%</div><div class='ai-detail'>"+(flags||"No strong sound issue detected.")+"</div><div class='ai-detail'>Top sounds: "+top+"</div><div class='ai-detail'>YAMNet is a screening model, not a final judge.</div>";
+  el.replaceChildren();
+  const heading=document.createElement("strong");
+  heading.textContent=check.status==="clean"?"Automatic check: likely clean":check.status==="suspicious"?"Automatic check: suspicious audio":check.status==="error"?"Automatic check failed":"Automatic check: listen carefully";
+  el.appendChild(heading);
+  const line=value=>{const div=document.createElement("div");div.className="ai-detail";div.textContent=value;el.appendChild(div)};
+  line("YAMNet speech score: "+Math.round(Number(check.speech)*100)+"% · Silero speech coverage: "+(check.speechCoverage==null?"unavailable":Number(check.speechCoverage)+"%")+" · Silent: "+Number(check.silencePercent||0)+"%");
+  line(flags||"No strong sound issue detected.");line("Top sounds: "+top);line("AI screening is not a final judge. Listen before accepting.");
 }
 function setAutoCheckProgress(done,total,message){
   const percent=total?Math.round(done/total*100):0;
@@ -244,6 +256,7 @@ async function autoCheckAll(){
     $("autoCheckStage").textContent="Automatic check complete";
     $("autoCheckStatus").textContent=clean+" likely clean · "+suspicious+" suspicious · "+review+" need listening · "+failed+" failed. Nothing was deleted or verified.";
     toast("Automatic audio check completed.");
+    if(currentReview){const saved=await api("/api/auto-check/"+encodeURIComponent(currentReview.stem)+"/"+encodeURIComponent(currentReview.id));currentReview.autoCheck=saved.check;renderAutoCheck(saved.check)}
     refreshDashboard();
   }catch(error){$("autoCheckStatus").textContent=error.message;toast(error.message)}
   finally{autoChecking=false;button.disabled=false;button.textContent="Auto-check pending clips"}
