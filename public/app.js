@@ -186,7 +186,7 @@ async function classifyClip(clip){
   try{decoded=await context.decodeAudioData(bytes)}finally{await context.close().catch(()=>{})}
   const samples=resampleMono(decoded,16000),silencePercent=measureSilence(samples);
   let speechCoverage=null;
-  if(sileroVad){let speechMs=0;for await(const part of sileroVad.run(samples,16000))speechMs+=Math.max(0,Number(part.end)-Number(part.start));speechCoverage=Math.min(100,Math.round(speechMs/Math.max(1,samples.length/16)*100))}
+  if(sileroVad){try{let speechMs=0;for await(const part of sileroVad.run(samples,16000))speechMs+=Math.max(0,Number(part.end)-Number(part.start));speechCoverage=Math.min(100,Math.round(speechMs/Math.max(1,samples.length/16)*100))}catch(error){console.warn("Silero VAD failed for this clip; using YAMNet only:",error)}}
   const inputName=yamnetSession.inputNames[0],outputName=yamnetSession.outputNames[0];
   const tensor=new window.ort.Tensor("float32",samples,[samples.length]);
   const result=await yamnetSession.run({[inputName]:tensor});
