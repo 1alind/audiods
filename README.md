@@ -36,6 +36,10 @@ Install the downloader in Termux if needed:
 pkg install yt-dlp
 ```
 
+## Match YouTube subtitles to source recordings
+
+After downloading YouTube VTT tracks, use **Match subtitles to recordings** in the YouTube subtitles panel. AudioDS compares each local MP3/SRT pair against downloaded manual and automatic VTT transcripts, ranks the closest video/track by word overlap, and displays the best match with a link to the video. This is a read-only comparison: it does not modify source SRTs, WAV clips, or verified metadata. Weak matches should be checked manually.
+
 ## TTS review
 
 For each recording:
