@@ -166,11 +166,12 @@ async function processRecording(job, onProgress = () => {}, speakerId = "speaker
   const manifestPath = path.join(dir, "segments.json");
   const old = await readJson(manifestPath, { segments: [] });
   const previous = new Map((old.segments || []).map(item => [item.id, item]));
+  const deletedSegments = Array.isArray(old.deletedSegments) ? old.deletedSegments : [];
   const segments = [];
   let created = 0, reused = 0, skipped = 0;
   for (let i = 0; i < cues.length; i++) {
     const cue = cues[i], id = String(i + 1).padStart(5, "0"), wav = id + ".wav", target = path.join(dir, wav);
-    if (cue.end > duration + 0.15) { skipped++; onProgress(i + 1, cues.length); continue; }
+    if (cue.end > duration + 0.15 || deletedSegments.some(item => item.start === cue.start && item.end === cue.end && item.text === cue.text)) { skipped++; onProgress(i + 1, cues.length); continue; }
     const prev = previous.get(id);
     const same = prev && old.sourceSize === sourceStat.size && old.sourceMtimeMs === sourceStat.mtimeMs && prev.text === cue.text && Math.abs(prev.start - cue.start) < 0.001 && Math.abs(prev.end - cue.end) < 0.001;
     const exists = await fs.stat(target).then(stat => stat.isFile()).catch(() => false);
@@ -182,7 +183,7 @@ async function processRecording(job, onProgress = () => {}, speakerId = "speaker
   await writeJson(manifestPath, {
     source: job.audio, sourceSize: sourceStat.size, sourceMtimeMs: sourceStat.mtimeMs,
     speaker_id: speakerId || old.speaker_id || "speaker_01", sample_rate: 24000, channels: 1,
-    updated: new Date().toISOString(), segments
+    deletedSegments, updated: new Date().toISOString(), segments
   });
   return { stem: job.stem, total: segments.length, created, reused, skipped };
 }
@@ -373,6 +374,8 @@ app.delete("/api/clips/:stem/:id", async (req, res) => {
     const index = (data.segments || []).findIndex(item => item.id === req.params.id);
     if (index < 0) return res.status(404).json({ error: "Clip not found." });
     const [segment] = data.segments.splice(index, 1);
+    data.deletedSegments = Array.isArray(data.deletedSegments) ? data.deletedSegments : [];
+    data.deletedSegments.push({ start: segment.start, end: segment.end, text: segment.text });
     await fs.rm(path.join(outputDir(stem), path.basename(segment.wav)), { force: true });
     data.updated = new Date().toISOString();
     await writeJson(manifestPath, data);
