@@ -38,8 +38,20 @@ No Hugging Face token is needed for this public dataset. Source files and genera
 ## Review and export
 
 - Open **Review clips** for a recording.
-- Listen to each WAV and mark it verified.
+- Listen to each WAV, edit its timestamps/text, and mark it verified.
+- Delete unwanted individual clips. This removes only the generated WAV and manifest entry; the original MP3/SRT remain untouched.
+- Upload verified clips to `nobies/myaudio/verified_clips/` with the **Upload verified clips** button. The upload includes verified WAVs and `metadata.csv`.
 - Download `metadata.csv`. It contains verified clips only.
+
+### Hugging Face upload setup
+
+Create a Hugging Face **write** access token, then start AudioDS in Termux with the token in the environment:
+
+```bash
+HF_TOKEN=hf_your_write_token npm start
+```
+
+Keep the token private. Do not paste it into source files or commit it to GitHub. The upload button sends verified WAVs to the separate `verified_clips/` folder in `nobies/myaudio`, leaving `original_audio/` unchanged.
 
 ## Storage
 
