@@ -459,7 +459,9 @@ async function runLocalAutoCheck() {
     }
     for(const item of all.values()){
       const segment=item.segment,old=store.clips[verifiedKey(item.stem,segment.id)];
-      if(old&&old.checkVersion===3&&Math.abs(Number(old.start)-Number(segment.start))<.001&&Math.abs(Number(old.end)-Number(segment.end))<.001&&old.status!=="error")continue;
+      const sameTiming=old&&Math.abs(Number(old.start)-Number(segment.start))<.001&&Math.abs(Number(old.end)-Number(segment.end))<.001;
+      if(sameTiming&&old.manuallyMarkedClean)continue;
+      if(old&&old.checkVersion===3&&sameTiming&&old.status!=="error")continue;
       queue.push(item);
     }
     localCheckTask.total=queue.length;
@@ -498,6 +500,24 @@ app.post("/api/auto-check/run",(_req,res)=>{
   res.json({ok:true,running:localCheckTask.running||true});
 });
 
+app.post("/api/auto-check/:stem/:id/mark-clean", async (req, res) => {
+  try {
+    const stem=safeName(req.params.stem),id=String(req.params.id||"");
+    if(!/^\\d{5}$/.test(id))return res.status(400).json({error:"Invalid clip ID."});
+    const key=verifiedKey(stem,id),store=await readAutoChecks(),check=store.clips[key];
+    if(!check)return res.status(404).json({error:"Run the automatic check for this clip first."});
+    const manifest=await readJson(path.join(outputDir(stem),"segments.json"),null);
+    const pending=(manifest?.segments||[]).find(item=>item.id===id);
+    const archived=(await readVerified()).clips.find(item=>item.stem===stem&&item.id===id);
+    const segment=pending||archived;
+    if(!segment)return res.status(404).json({error:"Clip not found."});
+    if(Math.abs(Number(check.start)-Number(segment.start))>=.001||Math.abs(Number(check.end)-Number(segment.end))>=.001)
+      return res.status(409).json({error:"Clip timing changed. Run the automatic check again first."});
+    store.clips[key]={...check,status:"clean",manuallyMarkedClean:true,manuallyMarkedAt:new Date().toISOString()};
+    await writeJson(AUTO_CHECK_FILE,store);
+    res.json({ok:true,check:store.clips[key]});
+  }catch(error){res.status(500).json({error:error.message||"Unable to mark clip clean."})}
+});
 app.get("/api/auto-check/:stem/:id", async (req, res) => {
   try {
     const stem = safeName(req.params.stem), id = String(req.params.id || "");
