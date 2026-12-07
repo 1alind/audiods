@@ -130,3 +130,36 @@ footer{display:flex;justify-content:space-between;gap:12px;padding:18px 3px 35px
 .validation-warning{color:#ffe0a0}
 .validation-error{color:#ffadb5}
 @media(max-width:620px){.validation-actions{align-items:stretch;flex-direction:column}.validation-actions button{width:100%}}
+
+/* Focused one-clip review */
+.review-launch{display:grid;grid-template-columns:1fr auto;align-items:center;gap:12px}
+.review-launch h2{margin:5px 0 2px;font-size:22px}
+.review-launch p{margin:0}
+.review-launch-actions{display:flex;align-items:center;gap:12px}
+.review-launch .hf-upload-row{grid-column:1/-1;margin-top:8px}
+.single-review{max-width:760px;margin:18px auto;padding:clamp(16px,4vw,30px)}
+.review-progress{display:flex;justify-content:space-between;gap:12px;color:var(--muted);font-size:13px;font-weight:750}
+.review-track{height:6px;background:#26334b;border-radius:20px;overflow:hidden;margin:10px 0 22px}
+#reviewProgressFill{height:100%;width:0;background:var(--accent);transition:width .2s ease}
+.review-source{font-size:13px;color:var(--muted);margin-bottom:12px;overflow-wrap:anywhere}
+.review-audio audio{width:100%;height:48px}
+.review-transcript{display:block;font-size:13px;color:var(--muted);font-weight:750;margin:20px 0 7px}
+#reviewText{width:100%;min-height:100px;resize:vertical;background:#0b1220;color:var(--text);border:1px solid #52617c;border-radius:10px;padding:14px;font:inherit;font-size:17px;line-height:1.55}
+.review-edit{margin-top:12px;color:var(--muted);font-size:13px}
+.review-edit summary{cursor:pointer;padding:8px 0}
+.review-times{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px}
+.review-times label{display:grid;gap:5px}
+.review-times input{width:100%;min-width:0;background:#0b1220;color:var(--text);border:1px solid #52617c;border-radius:8px;padding:10px}
+.review-actions{display:grid;grid-template-columns:1fr 1fr 1.4fr;gap:10px;margin-top:22px}
+.review-actions button{min-height:52px;font-size:15px}
+.review-hint{text-align:center;font-size:12px;margin:14px 0 0}
+.review-actions .delete-clip{background:#5b2831;color:#ffe3e5;border:1px solid #9e4652;border-radius:9px;font-weight:750;cursor:pointer}
+.review-actions button:disabled{opacity:.5;cursor:wait}
+@media(max-width:620px){
+ .review-launch{grid-template-columns:1fr}
+ .review-launch-actions{justify-content:space-between;flex-wrap:wrap}
+ .review-launch-actions .primary{flex:1}
+ .review-actions{grid-template-columns:1fr 1fr 1.2fr;gap:7px}
+ .review-actions button{padding:10px 6px;min-height:48px;font-size:14px}
+ .review-times{grid-template-columns:1fr 1fr}
+}
