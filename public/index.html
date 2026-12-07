@@ -19,6 +19,16 @@
     <p class="sub">Download the MP3 and matching SRT files from Hugging Face. AudioDS cuts every subtitle into a separate WAV directly on your Android device.</p>
   </section>
 
+  <section class="panel dashboard-panel">
+    <div class="section-head"><div><span class="step">TTS</span><h2>Dataset overview</h2></div><button id="dashboardRefresh" class="quiet">Refresh stats</button></div>
+    <div class="stats-grid">
+      <div class="stat"><b id="statVerified">0</b><span>Verified clips</span></div>
+      <div class="stat"><b id="statHours">0h</b><span>Verified audio</span></div>
+      <div class="stat"><b id="statPending">0</b><span>Pending review</span></div>
+      <div class="stat"><b id="statSpeakers">0</b><span>Speakers</span></div>
+    </div>
+  </section>
+
   <section class="panel hf-panel">
     <div class="section-head"><div><span class="step">HF</span><h2>Hugging Face source</h2></div><span id="hfCount" class="muted">Checking…</span></div>
     <p class="muted hf-description">Public dataset · nobies/myaudio / original_audio</p>
@@ -37,8 +47,10 @@
 
   <section class="panel" id="clipsPanel" hidden>
     <div class="section-head"><div><span class="step">03</span><h2 id="clipTitle">Review clips</h2></div><span id="clipStats" class="muted"></span></div>
+    <div class="speaker-row"><label for="speakerId">Speaker ID</label><input id="speakerId" maxlength="64" value="speaker_01" autocomplete="off"><button id="saveSpeaker" class="quiet">Save speaker</button></div>
     <div class="hf-upload-row"><span id="hfUploadStatus" class="muted">Hugging Face upload: checking…</span><button id="uploadVerifiedBtn" class="primary" disabled>Upload verified clips</button></div>
     <div id="clips" class="clips"></div>
+    <div id="deletedClips" class="deleted-clips" hidden><h3>Recently deleted clips</h3><div id="deletedList"></div></div>
   </section>
 
   <section class="export">
