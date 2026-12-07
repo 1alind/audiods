@@ -197,20 +197,20 @@ async function allManifests() {
   }
   return items;
 }
-async function buildMetadata() {
+async function buildMetadata(targetFile = path.join(OUTPUT, "metadata.csv"), prefix = "") {
   const rows = [["file_name", "text", "speaker_id", "source_file", "start", "end", "duration", "sample_rate", "channels"]];
   for (const item of await allManifests()) {
     for (const segment of item.data.segments || []) {
       if (segment.state !== "verified") continue;
       rows.push([
-        path.relative(OUTPUT, path.join(path.dirname(item.file), segment.wav)).split(path.sep).join("/"),
+        prefix + path.relative(OUTPUT, path.join(path.dirname(item.file), segment.wav)).split(path.sep).join("/"),
         segment.text, item.data.speaker_id || "speaker_01", item.data.source,
         Number(segment.start).toFixed(3), Number(segment.end).toFixed(3),
         (Number(segment.end) - Number(segment.start)).toFixed(3), 24000, 1
       ]);
     }
   }
-  await fs.writeFile(path.join(OUTPUT, "metadata.csv"), rows.map(row => row.map(csv).join(",")).join("\n") + "\n");
+  await fs.writeFile(targetFile, rows.map(row => row.map(csv).join(",")).join("\n") + "\n");
   return rows.length - 1;
 }
 async function listJobs() {
@@ -256,8 +256,9 @@ app.post("/api/hf/upload", async (_req, res) => {
     }
     if (!files.length) return res.status(400).json({ error: "There are no verified WAV clips to upload." });
     const count = files.length;
-    await buildMetadata();
-    files.push({ path: "verified_clips/metadata.csv", content: pathToFileURL(path.join(OUTPUT, "metadata.csv")) });
+    const uploadMetadataPath = path.join(OUTPUT, "hf-metadata.csv");
+    await buildMetadata(uploadMetadataPath, "verified_clips/");
+    files.push({ path: "verified_clips/metadata.csv", content: pathToFileURL(uploadMetadataPath) });
     const { uploadFiles } = await import("@huggingface/hub");
     await uploadFiles({ repo: { type: "dataset", name: HF_REPO }, accessToken: HF_TOKEN, files });
     res.json({ ok: true, uploaded: count, repo: HF_REPO, folder: "verified_clips" });
