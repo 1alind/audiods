@@ -841,8 +841,8 @@ async function checkForUpdates() {
     const split = upstream.split("/");
     if (split.length < 2) throw new Error("Could not identify the GitHub upstream branch.");
     const remote = split.shift(), remoteBranch = split.join("/");
-    const dirty = await run("git",["status","--porcelain"]);
-    if (dirty) throw new Error("Local files have changes. Automatic update paused to protect them.");
+    const dirty = await run("git",["status","--porcelain","--untracked-files=no"]);
+    if (dirty) throw new Error("Tracked application files have local edits. Automatic update paused to protect them.");
     await run("git",["fetch",remote,remoteBranch]);
     const ahead = Number(await run("git",["rev-list","--count","HEAD.."+upstream]));
     if (!ahead) {
