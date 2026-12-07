@@ -1,7 +1,6 @@
 "use strict";
 
 const express = require("express");
-const multer = require("multer");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const os = require("node:os");
@@ -30,22 +29,6 @@ for (const dir of [INPUT, OUTPUT, path.join(ROOT, "public")]) {
 app.disable("x-powered-by");
 app.use(express.json({ limit: "1mb" }));
 app.use(express.static(path.join(ROOT, "public"), { dotfiles: "deny" }));
-
-const storage = multer.diskStorage({
-  destination: (_req, _file, cb) => cb(null, INPUT),
-  filename: (_req, file, cb) => {
-    const original = path.basename(file.originalname).replace(/[^\p{L}\p{N}_. -]/gu, "_");
-    cb(null, original || ("upload-" + Date.now()));
-  }
-});
-const upload = multer({
-  storage,
-  limits: { fileSize: 1024 * 1024 * 1024, files: 80 },
-  fileFilter: (_req, file, cb) => {
-    if (/\.(mp3|srt)$/i.test(file.originalname)) cb(null, true);
-    else cb(new Error("Only MP3 and SRT files are accepted."));
-  }
-});
 
 function run(command, args) {
   return new Promise((resolve, reject) => {
@@ -317,12 +300,6 @@ app.post("/api/hf/download", async (_req, res) => {
 
 app.get("/api/status", async (_req, res) => {
   res.json({ ok: true, jobs: await listJobs(), metadata: "/api/metadata.csv" });
-});
-app.post("/api/upload", (req, res) => {
-  upload.array("files", 80)(req, res, async error => {
-    if (error) return res.status(400).json({ error: error.message });
-    res.json({ uploaded: (req.files || []).map(file => file.originalname), jobs: await listJobs() });
-  });
 });
 app.post("/api/process/:stem", async (req, res) => {
   const stem = safeName(req.params.stem);
