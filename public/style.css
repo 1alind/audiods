@@ -180,25 +180,3 @@ footer{display:flex;justify-content:space-between;gap:12px;padding:18px 3px 35px
 @media(max-width:620px){.auto-check-tools>button{width:100%}}
 
 
-.youtube-label{display:block;margin:14px 0 7px;color:var(--muted);font-size:13px;font-weight:700}
-.youtube-urls{display:block;width:100%;resize:vertical;min-height:120px;border:1px solid #52617c;border-radius:9px;background:#0b1220;color:var(--text);padding:12px;font:14px/1.6 ui-monospace,SFMono-Regular,monospace}
-.youtube-note{margin:12px 0 0}
-.youtube-note code{color:var(--accent);overflow-wrap:anywhere}
-.youtube-results{display:grid;gap:8px;margin-top:14px}
-.youtube-result{padding:12px;border:1px solid var(--line);border-radius:9px;background:#0d1424;overflow-wrap:anywhere}
-.youtube-result strong{font-size:14px}
-.youtube-result p{margin:5px 0}
-.youtube-result small{color:var(--muted);font-size:11px}
-
-/* Side-by-side SRT / YouTube transcript diff */
-.diff-stats{font-weight:750;color:var(--text);margin-top:12px!important}
-.diff-timing{display:block;margin:4px 0 10px;color:var(--muted)}
-.diff-legend{font-size:11px;color:var(--muted);margin:10px 0 7px}
-.diff-side{margin-top:10px;border:1px solid var(--line);border-radius:8px;padding:10px;background:#0a1220}
-.diff-side>strong{display:block;font-size:12px;margin-bottom:7px;color:var(--muted)}
-.diff-text{font-size:13px;line-height:1.8;overflow-wrap:anywhere}
-.diff-word.removed{background:#51232d;color:#ffd9df;border-radius:3px;padding:1px 2px}
-.diff-word.added{background:#17452e;color:#d5ffe1;border-radius:3px;padding:1px 2px}
-
-.diff-comparison{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-@media(max-width:620px){.diff-comparison{grid-template-columns:1fr}}
