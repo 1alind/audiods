@@ -496,7 +496,7 @@ app.patch("/api/clips/:stem/:id/edit", async (req, res) => {
     data.updated = new Date().toISOString();
     await writeJson(manifestPath, data);
     const verified = await buildMetadata();
-    res.json({ ok: true, segment, verified });
+    res.json({ ok: true, segment, updated: data.updated, verified });
   } catch (error) {
     res.status(500).json({ error: error.message || "Unable to update clip." });
   }
