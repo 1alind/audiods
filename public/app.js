@@ -147,6 +147,36 @@ function renderAutoCheck(check){
   line("YAMNet speech score: "+Math.round(Number(check.speech)*100)+"% · Silent: "+Number(check.silencePercent||0)+"%");
   line(flags||"No strong sound issue detected.");line("Top sounds: "+top);line("AI screening is not a final judge. Listen before accepting.");
 }
+let reportErrorsOnly=false,latestAutoCheckReport=null;
+$("reportErrorsBtn").addEventListener("click",()=>{reportErrorsOnly=!reportErrorsOnly;renderAutoCheckReportRows();});
+function renderAutoCheckReportRows(){
+  const rows=$("reportRows"),report=latestAutoCheckReport;
+  if(!report)return;
+  const failed=(report.results||[]).filter(item=>item.status==="error");
+  $("reportErrorsBtn").textContent=reportErrorsOnly?"View all clips":"View failed clips ("+failed.length+")";
+  const shown=reportErrorsOnly?failed:(report.results||[]);
+  rows.replaceChildren();
+  if(!shown.length){const empty=document.createElement("p");empty.className="muted";empty.textContent=reportErrorsOnly?"No failed clips.":"No automatic check results yet.";rows.appendChild(empty);return}
+  shown.forEach(item=>{
+    const article=document.createElement("article");article.className="report-row "+item.status;
+    const head=document.createElement("div");head.className="report-row-head";
+    const name=document.createElement("strong");name.textContent=item.key;
+    const state=document.createElement("span");state.textContent=item.status==="clean"?"Likely clean":item.status==="suspicious"?"Suspicious":item.status==="error"?"Failed":"Review";
+    head.append(name,state);article.appendChild(head);
+    const detail=document.createElement("p");detail.textContent="Speech "+Math.round(Number(item.speech||0)*100)+"% · Silence "+Number(item.silencePercent||0)+"%";article.appendChild(detail);
+    const flags=[...(item.flags||[])];if(flags.length){const note=document.createElement("p");note.textContent=flags.join(" ");article.appendChild(note)}
+    const sounds=(item.top||[]).slice(0,3).map(x=>x.name+" "+Math.round(Number(x.score||0)*100)+"%").join(" · ");
+    if(sounds){const top=document.createElement("p");top.textContent="Top sounds: "+sounds;article.appendChild(top)}
+    if(item.status==="error"){
+      const parts=String(item.key||"").split("/"),clipId=parts.pop(),stem=parts.join("/");
+      const audio=document.createElement("audio");audio.controls=true;audio.preload="none";audio.className="report-audio";
+      audio.src="/api/wav/"+encodeURIComponent(stem)+"/"+encodeURIComponent(clipId+".wav");
+      audio.setAttribute("aria-label","Listen to failed clip "+item.key);
+      article.appendChild(audio);
+    }
+    rows.appendChild(article);
+  });
+}
 async function loadAutoCheckReport(){
   const panel=$("autoCheckReport"),summary=$("reportSummary"),rows=$("reportRows");
   try{
@@ -161,7 +191,9 @@ async function loadAutoCheckReport(){
       const caption=document.createElement("span");caption.textContent=label;
       card.append(value,caption);summary.appendChild(card);
     });
-    rows.replaceChildren();
+    latestAutoCheckReport=report;
+    renderAutoCheckReportRows();
+    return;
     if(!report.results.length){const empty=document.createElement("p");empty.className="muted";empty.textContent="No automatic check results yet.";rows.appendChild(empty);return}
     report.results.forEach(item=>{
       const article=document.createElement("article");article.className="report-row "+item.status;
