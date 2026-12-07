@@ -440,7 +440,6 @@ async function runLocalAutoCheck() {
     for(const item of manifests){
       const stem=path.basename(path.dirname(item.file));
       for(const segment of item.data.segments||[]){
-        if(segment.state==="verified")continue;
         const old=store.clips[verifiedKey(stem,segment.id)];
         if(old&&Math.abs(Number(old.start)-Number(segment.start))<.001&&Math.abs(Number(old.end)-Number(segment.end))<.001&&old.status!=="error")continue;
         queue.push({stem,segment});
