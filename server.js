@@ -930,6 +930,54 @@ async function runYoutubeSubtitleTask(inputs) {
     youtubeSubtitleTask.running=false;youtubeSubtitleTask.updated=Date.now();
   }
 }
+
+function parseVttText(source) {
+  return source.replace(/^\uFEFF/,"").replace(/\r/g,"").split(/\n/)
+    .filter(line=>line.trim()&&!/^\s*(WEBVTT|NOTE|STYLE|REGION|\d+|(?:\d{2}:)?\d{2}:\d{2}[.,]\d{3}\s*-->)/i.test(line))
+    .map(line=>line.replace(/<[^>]*>/g," ").replace(/&amp;/g,"&").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&quot;/g,'"').replace(/&#39;/g,"'").trim())
+    .filter(Boolean).join(" ");
+}
+function subtitleTokens(value) {
+  return new Set(String(value||"").toLocaleLowerCase().normalize("NFKC")
+    .replace(/[^\p{L}\p{N}']+/gu," ").split(/\s+/).filter(word=>word.length>1));
+}
+function subtitleSimilarity(a,b) {
+  const left=subtitleTokens(a),right=subtitleTokens(b);
+  if(!left.size||!right.size)return {score:0,coverage:0,matchedWords:0,sourceWords:left.size,subtitleWords:right.size};
+  let overlap=0;for(const word of left)if(right.has(word))overlap++;
+  return {score:2*overlap/(left.size+right.size),coverage:overlap/left.size,matchedWords:overlap,sourceWords:left.size,subtitleWords:right.size};
+}
+
+
+app.get("/api/youtube-subtitles/match", async (_req,res) => {
+  try {
+    const names=await fs.readdir(INPUT);
+    const srtFiles=names.filter(name=>/\.srt$/i.test(name)&&names.some(other=>/\.mp3$/i.test(other)&&stemOf(other).toLocaleLowerCase()===stemOf(name).toLocaleLowerCase()));
+    if(!srtFiles.length)return res.status(400).json({error:"No matching local MP3/SRT recordings found in data/input. Download the source files first."});
+    const index=await readJson(path.join(YT_SUBTITLE_DIR,"index.json"),{videos:[]});
+    const videoById=new Map((index.videos||[]).map(video=>[String(video.id),video]));
+    const tracks=[];
+    for(const kind of ["manual","automatic"]){
+      const dir=path.join(YT_SUBTITLE_DIR,kind);
+      const trackNames=await fs.readdir(dir).catch(()=>[]);
+      for(const file of trackNames.filter(name=>/\.vtt$/i.test(name))){
+        const id=file.split(".")[0],video=videoById.get(id);
+        const transcript=parseVttText(await fs.readFile(path.join(dir,file),"utf8"));
+        if(transcript)tracks.push({id,file,kind,language:file.split(".").slice(1,-1).join(".")||"unknown",title:video?.title||id,url:video?.url||"https://www.youtube.com/watch?v="+id,transcript});
+      }
+    }
+    if(!tracks.length)return res.status(400).json({error:"No downloaded VTT subtitle tracks found. Check data/youtube-subtitles/manual and automatic."});
+    const matches=[];
+    for(const file of srtFiles){
+      const source=parseSrt(await fs.readFile(path.join(INPUT,file),"utf8")).map(cue=>cue.text).join(" ");
+      const ranked=tracks.map(track=>({...subtitleSimilarity(source,track.transcript),id:track.id,file:track.file,kind:track.kind,language:track.language,title:track.title,url:track.url}))
+        .sort((a,b)=>b.score-a.score);
+      matches.push({recording:stemOf(file),sourceFile:file,best:ranked[0],alternatives:ranked.slice(1,4)});
+    }
+    res.json({ok:true,recordings:matches.length,tracks:tracks.length,matches});
+  } catch(error) { res.status(500).json({error:error.message||"Unable to compare subtitle tracks."}); }
+});
+
 app.get("/api/youtube-subtitles/status",(_req,res)=>res.json(youtubeSubtitleTask));
 app.post("/api/youtube-subtitles/start",(req,res)=>{
   if(youtubeSubtitleTask.running)return res.status(409).json({error:"A YouTube subtitle download is already running."});
