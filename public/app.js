@@ -8,10 +8,54 @@ $("hfDownloadBtn").addEventListener("click",downloadHuggingFace);
 $("uploadVerifiedBtn").addEventListener("click",uploadVerified);
 $("startReview").addEventListener("click",()=>startReview());
 $("autoCheckBtn").addEventListener("click",autoCheckAll);
+$("youtubeSubtitleBtn").addEventListener("click",downloadYoutubeSubtitles);
 $("reviewSave").addEventListener("click",saveCurrentReview);
 $("reviewPreview").addEventListener("click",previewCurrentReview);
 $("reviewDelete").addEventListener("click",deleteCurrentReview);
 $("reviewSkip").addEventListener("click",skipCurrentReview);
+function renderYoutubeSubtitleTask(task){
+  const wrap=$("youtubeSubtitleProgress"),percent=Math.max(0,Math.min(100,Number(task.percent)||0));
+  wrap.hidden=task.phase==="idle";
+  $("youtubeSubtitleFill").style.width=percent+"%";
+  $("youtubeSubtitlePercent").textContent=percent+"%";
+  $("youtubeSubtitleStage").textContent=task.phase==="checking"?"Checking tracks":task.phase==="downloading"?"Downloading subtitles":task.phase==="complete"?"Completed":task.phase==="error"?"Stopped":"Preparing";
+  $("youtubeSubtitleMessage").textContent=(task.message||"")+(task.current?" · "+task.current:"");
+  if(task.results?.length){
+    const box=$("youtubeSubtitleResults");box.hidden=false;box.replaceChildren();
+    for(const item of task.results){
+      const card=document.createElement("div");card.className="youtube-result";
+      const title=document.createElement("strong");title.textContent=item.title||item.url||"Video";card.append(title);
+      const detail=document.createElement("p");detail.className="muted";
+      detail.textContent=item.error||("Manual: "+(item.manual?.length||0)+" language(s) · Automatic: "+(item.automatic?.length||0)+" language(s)");
+      card.append(detail);
+      if(item.id){const id=document.createElement("small");id.textContent="Video ID: "+item.id;card.append(id)}
+      box.append(card);
+    }
+  }
+  if(!task.running&&task.phase==="complete"){
+    const ok=(task.results||[]).filter(x=>!x.error).length;
+    $("youtubeSubtitleStatus").textContent=ok+" / "+(task.total||task.results?.length||0)+" video(s) processed. Subtitle files saved locally.";
+  }else if(task.phase==="error")$("youtubeSubtitleStatus").textContent=task.error||task.message;
+}
+async function downloadYoutubeSubtitles(){
+  const button=$("youtubeSubtitleBtn"),urls=$("youtubeUrls").value.trim();
+  if(!urls){toast("Paste the YouTube video URLs first.");return}
+  button.disabled=true;button.textContent="Starting…";
+  try{
+    await api("/api/youtube-subtitles/start",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({urls})});
+    let task;
+    do{
+      await new Promise(resolve=>setTimeout(resolve,900));
+      task=await api("/api/youtube-subtitles/status");
+      renderYoutubeSubtitleTask(task);
+    }while(task.running);
+    if(task.phase==="error")throw new Error(task.error||task.message);
+    const failed=(task.results||[]).filter(x=>x.error).length;
+    toast("Subtitle download finished"+(failed?" · "+failed+" video(s) need attention":""));
+  }catch(error){$("youtubeSubtitleStatus").textContent=error.message;toast(error.message)}
+  finally{button.disabled=false;button.textContent="Download subtitles"}
+}
+
 async function refreshHfUploadStatus(){
   try{const s=await api("/api/hf/status");
     $("hfUploadStatus").textContent=s.configured?`${s.verified} verified clips ready · destination ${s.repo}/verified_clips`:`${s.verified} verified clips · set HF_TOKEN in Termux to enable uploads`;
