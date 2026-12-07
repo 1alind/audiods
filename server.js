@@ -808,6 +808,7 @@ async function runYoutubeSubtitleTask(inputs) {
     const videos=await expandYoutubeInputs(inputs);
     const previous=await readJson(path.join(YT_SUBTITLE_DIR,"index.json"),{videos:[]});
     const previousById=new Map((Array.isArray(previous.videos)?previous.videos:[]).filter(item=>item&&item.id).map(item=>[String(item.id),item]));
+    const previousByUrl=new Map((Array.isArray(previous.videos)?previous.videos:[]).filter(item=>item&&item.url).map(item=>[String(item.url),item]));
     const [manualFiles,automaticFiles]=await Promise.all([fs.readdir(manualDir),fs.readdir(automaticDir)]);
     const hasLanguageFiles=(files,id,languages)=>languages.every(lang=>files.some(file=>file.startsWith(id+"."+lang+".")));
     const concurrency=Math.max(1,Math.min(6,Number(process.env.YTDLP_CONCURRENCY)||4));
@@ -825,7 +826,7 @@ async function runYoutubeSubtitleTask(inputs) {
     };
     async function processVideo(index){
       const video=videos[index],url=video.url;
-      const old=previousById.get(String(video.id||""));
+      const old=previousById.get(String(video.id||""))||previousByUrl.get(String(video.url));
       if(old&&!old.error){
         const oldManual=Array.isArray(old.manual)?old.manual:[];
         const oldAuto=Array.isArray(old.automatic)?old.automatic:[];
