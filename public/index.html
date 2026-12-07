@@ -47,7 +47,7 @@
 
   <section class="panel" id="clipsPanel" hidden>
     <div class="section-head"><div><span class="step">03</span><h2 id="clipTitle">Review clips</h2></div><span id="clipStats" class="muted"></span></div>
-    <div class="speaker-row"><label for="speakerId">Speaker ID</label><input id="speakerId" maxlength="64" value="speaker_01" autocomplete="off"><button id="saveSpeaker" class="quiet">Save speaker</button></div>
+    <div class="speaker-row"><label for="speakerId">Speaker ID</label><input id="speakerId" maxlength="64" value="speaker_01" autocomplete="off"><label for="languageCode">Language</label><input id="languageCode" maxlength="16" value="und" autocomplete="off" placeholder="ar / kmr / en"><button id="saveSpeaker" class="quiet">Save metadata</button></div>
     <div class="hf-upload-row"><span id="hfUploadStatus" class="muted">Hugging Face upload: checking…</span><button id="uploadVerifiedBtn" class="primary" disabled>Upload verified clips</button></div>
     <div id="clips" class="clips"></div>
     <div id="deletedClips" class="deleted-clips" hidden><h3>Recently deleted clips</h3><div id="deletedList"></div></div>
