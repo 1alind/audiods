@@ -163,3 +163,18 @@ footer{display:flex;justify-content:space-between;gap:12px;padding:18px 3px 35px
  .review-actions button{padding:10px 6px;min-height:48px;font-size:14px}
  .review-times{grid-template-columns:1fr 1fr}
 }
+
+
+/* Local YAMNet automatic audio screening */
+.auto-check-tools{grid-column:1/-1;border-top:1px solid var(--line);padding-top:14px;display:grid;gap:9px}
+.auto-check-tools>button{justify-self:start}
+.auto-check-note{margin:0}
+.auto-check-progress{padding:12px;border:1px solid var(--line);border-radius:10px;background:#0b1425}
+.auto-check-progress p{margin:8px 0 0;overflow-wrap:anywhere}
+.ai-report{margin:12px 0;padding:13px;border:1px solid var(--line);border-radius:10px;background:#0b1425;font-size:13px;line-height:1.6}
+.ai-report.good{border-color:#4c8b58;background:#14291e;color:#c7f5cb}
+.ai-report.warning{border-color:#9a7837;background:#302613;color:#ffe5a8}
+.ai-report.danger{border-color:#a94c59;background:#351b25;color:#ffd7dc}
+.ai-report strong{display:block;margin-bottom:4px}
+.ai-report .ai-detail{opacity:.9;margin-top:4px}
+@media(max-width:620px){.auto-check-tools>button{width:100%}}
