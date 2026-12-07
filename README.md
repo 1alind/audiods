@@ -1,6 +1,6 @@
 # AudioDS
 
-AudioDS is a local Termux app that downloads the public source dataset to your Android phone, automatically creates WAV clips from matching subtitles, and lets you review the results in a browser over Wi-Fi.
+AudioDS is a local TTS dataset preparation studio for Termux/Android. It downloads paired MP3/SRT source files, creates aligned WAV clips, provides a browser-based review workflow, and exports verified training metadata.
 
 ## Install
 
@@ -10,57 +10,71 @@ pkg install nodejs ffmpeg git
 git clone https://github.com/1alind/audiods.git
 cd audiods
 npm install
-```
-
-## Run
-
-```bash
 npm start
 ```
 
 Open the same-Wi-Fi address printed by Termux, usually `http://PHONE-IP:8787`.
 
-## One-button workflow
+## Source workflow
 
-Press **Download & process all** in the website. AudioDS automatically:
+Press **Download & process all**. AudioDS automatically:
 
-1. Lists MP3 and SRT files in the public Hugging Face folder:
-   https://huggingface.co/datasets/nobies/myaudio/tree/main/original_audio
-2. Downloads missing or changed files directly into this phone's `data/input` folder. Files with matching sizes are skipped.
-3. Matches each MP3 with its SRT by filename.
-4. Creates one WAV per valid subtitle cue using FFmpeg.
+1. Lists MP3 and SRT files in `nobies/myaudio/original_audio`.
+2. Downloads missing or changed files into `data/input`.
+3. Matches MP3/SRT pairs by filename.
+4. Cuts each valid subtitle cue into an individual WAV.
 5. Converts audio to 24 kHz, mono, PCM signed 16-bit.
-6. Shows a live progress bar for downloading and WAV processing.
-7. Makes the clips available for listening and manual verification.
+6. Reuses unchanged files and displays processing progress.
 
-No Hugging Face token is needed for this public dataset. Source files and generated clips stay on this device.
+## TTS review
 
-## Review and export
+For each recording:
 
-- Open **Review clips** for a recording.
-- Listen to each WAV, edit its timestamps/text, and mark it verified.
-- Delete unwanted individual clips. This removes only the generated WAV and manifest entry; the original MP3/SRT remain untouched.
-- Upload verified clips to `nobies/myaudio/verified_clips/` with the **Upload verified clips** button. The upload includes verified WAVs and `metadata.csv`.
-- Download `metadata.csv`. It contains verified clips only.
+- Listen to each clip and inspect its waveform.
+- Edit timestamps and transcript text, then regenerate the WAV.
+- Run an audio quality check for duration, low volume, possible clipping, and leading/trailing silence.
+- Mark clips verified or return them to pending review.
+- Delete an unwanted clip without touching the original MP3/SRT.
+- Restore recently deleted clips from the recording's deleted-clips list.
+- Set a speaker ID and language code (for example `speaker_01` and `kmr`, `ar`, or `en`).
 
-### Hugging Face upload setup
+Quality checks are advisory. They do not automatically reject or delete clips. Always listen to the audio before accepting a transcript.
 
-Create a Hugging Face **write** access token, then start AudioDS in Termux with the token in the environment:
+## Dataset dashboard and export
+
+The dashboard summarizes verified clips, verified audio hours, pending clips, and speaker count.
+
+Download `/api/metadata.csv` to export verified clips only. Metadata columns:
+
+- `file_name`
+- `text`
+- `speaker_id`
+- `language`
+- `source_file`
+- `start`, `end`, `duration`
+- `sample_rate`, `channels`
+
+## Hugging Face upload
+
+Create a Hugging Face **write** access token and start AudioDS with:
 
 ```bash
 HF_TOKEN=hf_your_write_token npm start
 ```
 
-Keep the token private. Do not paste it into source files or commit it to GitHub. The upload button sends verified WAVs to the separate `verified_clips/` folder in `nobies/myaudio`, leaving `original_audio/` unchanged.
+Use the **Upload verified clips** button to upload verified WAVs and metadata to `nobies/myaudio/verified_clips/`. The source folder `original_audio/` is left untouched. Keep the token private; never put it in source files or commit it to GitHub.
 
 ## Storage
 
 - Source MP3/SRT: `data/input`
 - WAV clips and manifests: `data/output/RECORDING_NAME/`
-- Metadata: `data/output/metadata.csv`
+- Dataset metadata: `data/output/metadata.csv`
+- Hugging Face upload metadata: `data/output/hf-metadata.csv`
 
-## Notes
+## Important notes
 
-- Keep Termux running and prevent Android from sleeping it during long runs.
-- Use only on a trusted Wi-Fi network. The local server listens on the LAN; do not expose port 8787 to the public internet.
-- If a download or processing step fails, the progress panel shows the error. Press **Run again** to retry; already downloaded files and unchanged WAV clips are reused.
+- Keep Termux running during long downloads and processing.
+- The server listens on the local network. Use a trusted Wi-Fi network and do not expose port 8787 to the public internet.
+- AudioDS currently creates single-speaker-labelled clips; speaker labels must be assigned accurately by the dataset creator.
+- Quality heuristics are not a substitute for human listening or transcript proofreading.
+- Before training, review train/validation/test splitting at the speaker/source level to avoid data leakage.
