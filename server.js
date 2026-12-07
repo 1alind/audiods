@@ -428,11 +428,22 @@ app.get("/api/review/next", async (req, res) => {
     res.status(500).json({ error: error.message || "Unable to load next clip." });
   }
 });
+
+app.get("/api/auto-check/:stem/:id", async (req, res) => {
+  try {
+    const stem = safeName(req.params.stem), id = String(req.params.id || "");
+    if (!/^\d{5}$/.test(id)) return res.status(400).json({ error: "Invalid clip ID." });
+    const store = await readAutoChecks();
+    res.json({ check: store.clips[verifiedKey(stem, id)] || null });
+  } catch (error) {
+    res.status(500).json({ error: error.message || "Unable to read automatic check." });
+  }
+});
 app.post("/api/auto-check", async (req, res) => {
   try {
     const stem = safeName(req.body?.stem), id = String(req.body?.id || "");
     const start = Number(req.body?.start), end = Number(req.body?.end);
-    if (!/^\\d{5}$/.test(id) || !Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start) {
+    if (!/^\d{5}$/.test(id) || !Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start) {
       return res.status(400).json({ error: "Invalid clip identity or timestamps." });
     }
     const result = req.body?.result;
@@ -444,6 +455,7 @@ app.post("/api/auto-check", async (req, res) => {
       start, end, status: result.status,
       speech: Number(result.speech) || 0,
       silencePercent: Number(result.silencePercent) || 0,
+      speechCoverage: result.speechCoverage == null ? null : Number(result.speechCoverage),
       top: Array.isArray(result.top) ? result.top.slice(0, 6) : [],
       flags: Array.isArray(result.flags) ? result.flags.slice(0, 8) : [],
       checkedAt: new Date().toISOString(),
