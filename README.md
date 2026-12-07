@@ -6,7 +6,7 @@ AudioDS is a local TTS dataset preparation studio for Termux/Android. It downloa
 
 ```bash
 pkg update && pkg upgrade
-pkg install nodejs ffmpeg git
+pkg install nodejs ffmpeg git yt-dlp
 git clone https://github.com/1alind/audiods.git
 cd audiods
 npm install
@@ -25,6 +25,16 @@ Press **Download & process all**. AudioDS automatically:
 4. Cuts each valid subtitle cue into an individual WAV.
 5. Converts audio to 24 kHz, mono, PCM signed 16-bit.
 6. Reuses unchanged files and displays processing progress.
+
+## YouTube subtitles
+
+Use the **YouTube subtitles** panel to paste one video URL per line (up to 20). AudioDS checks each video and downloads every available manual and auto-generated subtitle track as VTT. Tracks are kept separately in `data/youtube-subtitles/manual` and `data/youtube-subtitles/automatic`, with an `index.json` describing the source video and available languages. It does not download video/audio or upload subtitle files.
+
+Install the downloader in Termux if needed:
+
+```bash
+pkg install yt-dlp
+```
 
 ## TTS review
 
