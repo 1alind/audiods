@@ -18,7 +18,7 @@ function renderYoutubeSubtitleTask(task){
   wrap.hidden=task.phase==="idle";
   $("youtubeSubtitleFill").style.width=percent+"%";
   $("youtubeSubtitlePercent").textContent=percent+"%";
-  $("youtubeSubtitleStage").textContent=task.phase==="checking"?"Checking tracks":task.phase==="downloading"?"Downloading subtitles":task.phase==="complete"?"Completed":task.phase==="error"?"Stopped":"Preparing";
+  $("youtubeSubtitleStage").textContent=task.phase==="listing"?"Listing channel videos":task.phase==="checking"?"Checking tracks":task.phase==="downloading"?"Downloading subtitles":task.phase==="complete"?"Completed":task.phase==="error"?"Stopped":"Preparing";
   $("youtubeSubtitleMessage").textContent=(task.message||"")+(task.current?" · "+task.current:"");
   if(task.results?.length){
     const box=$("youtubeSubtitleResults");box.hidden=false;box.replaceChildren();
@@ -39,7 +39,7 @@ function renderYoutubeSubtitleTask(task){
 }
 async function downloadYoutubeSubtitles(){
   const button=$("youtubeSubtitleBtn"),urls=$("youtubeUrls").value.trim();
-  if(!urls){toast("Paste the YouTube video URLs first.");return}
+  if(!urls){toast("Paste a YouTube channel or video URL first.");return}
   button.disabled=true;button.textContent="Starting…";
   try{
     await api("/api/youtube-subtitles/start",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({urls})});
