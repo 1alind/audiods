@@ -16,6 +16,7 @@ const INPUT = path.join(DATA, "input");
 const OUTPUT = path.join(DATA, "output");
 const VERIFIED_FILE = path.join(OUTPUT, "verified-clips.json");
 const AUTO_CHECK_FILE = path.join(OUTPUT, "auto-checks.json");
+const YT_SUBTITLE_DIR = path.join(DATA, "youtube-subtitles");
 const PORT = Number(process.env.PORT || 8787);
 const HOST = process.env.HOST || "0.0.0.0";
 const HF_REPO = "nobies/myaudio";
@@ -26,6 +27,7 @@ const HF_API = `https://huggingface.co/api/datasets/${HF_REPO}/tree/${HF_REVISIO
 const app = express();
 let autoTask = { running: false, phase: "idle", percent: 0, message: "Ready", current: "", done: 0, total: 0, error: null, updated: Date.now() };
 let localCheckTask = { running:false, phase:"idle", percent:0, message:"Ready", done:0, total:0, current:"", error:null, updated:Date.now() };
+let youtubeSubtitleTask = { running:false, phase:"idle", percent:0, message:"Ready", done:0, total:0, current:"", results:[], error:null, updated:Date.now() };
 function setAuto(patch) { autoTask = { ...autoTask, ...patch, updated: Date.now() }; }
 
 for (const dir of [INPUT, OUTPUT, path.join(ROOT, "public")]) {
@@ -747,6 +749,97 @@ function lanAddresses() {
   }
   return [...new Set(found)];
 }
+
+
+function youtubeUrl(value) {
+  let parsed;
+  try { parsed = new URL(String(value).trim()); } catch { throw new Error("Invalid YouTube URL: " + value); }
+  const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
+  if (!["youtube.com","m.youtube.com","music.youtube.com","youtu.be","youtube-nocookie.com"].includes(host)) {
+    throw new Error("Only YouTube video URLs are accepted: " + value);
+  }
+  if (host === "youtu.be" && !parsed.pathname.slice(1)) throw new Error("YouTube URL has no video ID.");
+  if (host !== "youtu.be" && !parsed.searchParams.get("v") && !/^\/(shorts|live|embed)\/[^/]+/.test(parsed.pathname)) {
+    throw new Error("Please use a YouTube video, Shorts, or live-video URL.");
+  }
+  return parsed.toString();
+}
+function runYtDlp(args) {
+  return new Promise((resolve, reject) => {
+    const child = spawn("yt-dlp", args, { stdio:["ignore","pipe","pipe"] });
+    let stdout="",stderr="";
+    child.stdout.on("data",d=>stdout+=d.toString());
+    child.stderr.on("data",d=>stderr+=d.toString());
+    child.on("error",error=>reject(new Error(error.code==="ENOENT"?"yt-dlp is not installed. In Termux run: pkg install yt-dlp":error.message)));
+    child.on("close",code=>code===0?resolve(stdout.trim()):reject(new Error(stderr.trim().slice(-1800)||"yt-dlp exited with code "+code)));
+  });
+}
+async function runYoutubeSubtitleTask(urls) {
+  youtubeSubtitleTask={running:true,phase:"checking",percent:0,message:"Checking YouTube subtitle tracks…",done:0,total:urls.length,current:"",results:[],error:null,updated:Date.now()};
+  try {
+    await fs.mkdir(path.join(YT_SUBTITLE_DIR,"manual"),{recursive:true});
+    await fs.mkdir(path.join(YT_SUBTITLE_DIR,"automatic"),{recursive:true});
+    for(let i=0;i<urls.length;i++){
+      const url=urls[i];
+      youtubeSubtitleTask.current="Video "+(i+1)+" / "+urls.length;
+      youtubeSubtitleTask.phase="checking";
+      youtubeSubtitleTask.message="Reading available subtitle languages…";
+      youtubeSubtitleTask.updated=Date.now();
+      try{
+        const raw=await runYtDlp(["--skip-download","--dump-single-json","--no-warnings",url]);
+        const info=JSON.parse(raw);
+        const manual=Object.keys(info.subtitles||{});
+        const automatic=Object.keys(info.automatic_captions||{});
+        const record={id:String(info.id||""),title:String(info.title||"YouTube video"),url,manual,automatic,manualDownloaded:false,automaticDownloaded:false,error:null};
+        const outputBase=path.join(YT_SUBTITLE_DIR,"manual","%(id)s.%(language)s.%(ext)s");
+        if(manual.length){
+          youtubeSubtitleTask.phase="downloading";
+          youtubeSubtitleTask.message="Downloading "+manual.length+" manual subtitle language(s)…";
+          await runYtDlp(["--skip-download","--write-subs","--all-subs","--sub-format","vtt","--no-warnings","--ignore-errors","--output",outputBase,url]);
+          record.manualDownloaded=true;
+        }
+        if(automatic.length){
+          youtubeSubtitleTask.phase="downloading";
+          youtubeSubtitleTask.message="Downloading "+automatic.length+" automatic subtitle language(s)…";
+          const autoBase=path.join(YT_SUBTITLE_DIR,"automatic","%(id)s.%(language)s.%(ext)s");
+          await runYtDlp(["--skip-download","--write-auto-subs","--all-subs","--sub-format","vtt","--no-warnings","--ignore-errors","--output",autoBase,url]);
+          record.automaticDownloaded=true;
+        }
+        if(!manual.length&&!automatic.length)record.error="No subtitles are available for this video.";
+        youtubeSubtitleTask.results.push(record);
+      }catch(error){
+        youtubeSubtitleTask.results.push({url,title:"",manual:[],automatic:[],error:error.message});
+      }
+      youtubeSubtitleTask.done=i+1;
+      youtubeSubtitleTask.percent=Math.round((i+1)/urls.length*100);
+      youtubeSubtitleTask.message="Processed "+(i+1)+" / "+urls.length+" video(s).";
+      youtubeSubtitleTask.updated=Date.now();
+    }
+    const index={updated:new Date().toISOString(),videos:youtubeSubtitleTask.results};
+    await writeJson(path.join(YT_SUBTITLE_DIR,"index.json"),index);
+    youtubeSubtitleTask.phase="complete";
+    youtubeSubtitleTask.message="Finished. Subtitles saved on this phone in data/youtube-subtitles.";
+    youtubeSubtitleTask.percent=100;
+  }catch(error){
+    youtubeSubtitleTask.phase="error";youtubeSubtitleTask.error=error.message;youtubeSubtitleTask.message=error.message;
+  }finally{
+    youtubeSubtitleTask.running=false;youtubeSubtitleTask.updated=Date.now();
+  }
+}
+app.get("/api/youtube-subtitles/status",(_req,res)=>res.json(youtubeSubtitleTask));
+app.post("/api/youtube-subtitles/start",(req,res)=>{
+  if(youtubeSubtitleTask.running)return res.status(409).json({error:"A YouTube subtitle download is already running."});
+  const raw=String(req.body?.urls||"");
+  const values=Array.isArray(req.body?.urls)?req.body.urls:raw.split(/\r?\n/);
+  const urls=[...new Set(values.map(value=>String(value).trim()).filter(Boolean))];
+  if(!urls.length)return res.status(400).json({error:"Paste at least one YouTube video URL."});
+  if(urls.length>20)return res.status(400).json({error:"You can process up to 20 YouTube URLs at a time."});
+  let valid;
+  try{valid=urls.map(youtubeUrl);}catch(error){return res.status(400).json({error:error.message});}
+  runYoutubeSubtitleTask(valid);
+  res.json({ok:true,started:true,total:valid.length});
+});
+
 app.use((error, _req, res, _next) => {
   console.error(error);
   res.status(500).json({ error: error.message || "Server error" });
@@ -755,6 +848,7 @@ app.use((error, _req, res, _next) => {
 async function main() {
   await fs.mkdir(INPUT, { recursive: true });
   await fs.mkdir(OUTPUT, { recursive: true });
+  await fs.mkdir(YT_SUBTITLE_DIR, { recursive: true });
   await migrateLegacyVerified();
   try {
     await run("ffmpeg", ["-version"]);
