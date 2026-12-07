@@ -196,6 +196,31 @@ async function processRecording(job, onProgress = () => {}, speakerId = "speaker
   });
   return { stem: job.stem, total: segments.length, created, reused, skipped };
 }
+async function migrateLegacyVerified() {
+  const archive = await readVerified();
+  const known = new Set(archive.clips.map(item => verifiedKey(item.stem, item.id)));
+  let changed = false;
+  for (const item of await allManifests()) {
+    const stem = path.basename(path.dirname(item.file)), data = item.data;
+    const keep = [];
+    for (const segment of data.segments || []) {
+      if (segment.state !== "verified") { keep.push(segment); continue; }
+      const key = verifiedKey(stem, segment.id);
+      if (!known.has(key)) {
+        archive.clips.push({ stem, id: segment.id, wav: segment.wav, start: segment.start, end: segment.end, text: segment.text,
+          speaker_id: data.speaker_id || "speaker_01", language: data.language || "und", source: data.source, verifiedAt: new Date().toISOString() });
+        known.add(key);
+      }
+      changed = true;
+    }
+    if (keep.length !== (data.segments || []).length) {
+      data.segments = keep;
+      data.updated = new Date().toISOString();
+      await writeJson(item.file, data);
+    }
+  }
+  if (changed) await writeVerified(archive);
+}
 async function allManifests() {
   const dirs = await fs.readdir(OUTPUT, { withFileTypes: true }).catch(() => []);
   const items = [];
@@ -437,7 +462,7 @@ app.patch("/api/clips/:stem/:id/edit", async (req, res) => {
 app.patch("/api/clips/:stem/:id", async (req, res) => {
   try {
     const stem = safeName(req.params.stem), id = req.params.id;
-    if (!/^\\d{5}$/.test(id)) return res.status(400).json({ error: "Invalid clip ID." });
+    if (!/^\d{5}$/.test(id) return res.status(400).json({ error: "Invalid clip ID." });
     const file = path.join(outputDir(stem), "segments.json");
     const data = await readJson(file, null);
     if (!data) return res.sendStatus(404);
@@ -596,6 +621,7 @@ app.use((error, _req, res, _next) => {
 async function main() {
   await fs.mkdir(INPUT, { recursive: true });
   await fs.mkdir(OUTPUT, { recursive: true });
+  await migrateLegacyVerified();
   try {
     await run("ffmpeg", ["-version"]);
     await run("ffprobe", ["-version"]);
