@@ -375,7 +375,7 @@ app.delete("/api/clips/:stem/:id", async (req, res) => {
     if (index < 0) return res.status(404).json({ error: "Clip not found." });
     const [segment] = data.segments.splice(index, 1);
     data.deletedSegments = Array.isArray(data.deletedSegments) ? data.deletedSegments : [];
-    data.deletedSegments.push({ start: segment.start, end: segment.end, text: segment.text });
+    data.deletedSegments.push({ ...segment, deletedAt: new Date().toISOString() });
     await fs.rm(path.join(outputDir(stem), path.basename(segment.wav)), { force: true });
     data.updated = new Date().toISOString();
     await writeJson(manifestPath, data);
@@ -428,7 +428,84 @@ app.patch("/api/clips/:stem/:id", async (req, res) => {
   const verified = await buildMetadata();
   res.json({ ok: true, state, verified });
 });
-app.get("/api/metadata.csv", async (_req, res) => {
+
+app.post("/api/clips/:stem/:id/restore", async (req, res) => {
+  try {
+    const stem = safeName(req.params.stem);
+    if (!/^\\d{5}$/.test(req.params.id)) return res.status(400).json({ error: "Invalid clip ID." });
+    const manifestPath = path.join(outputDir(stem), "segments.json");
+    const data = await readJson(manifestPath, null);
+    if (!data) return res.status(404).json({ error: "Recording not found." });
+    const index = (data.deletedSegments || []).findIndex(item => item.id === req.params.id);
+    if (index < 0) return res.status(404).json({ error: "Deleted clip is no longer available to restore." });
+    const segment = data.deletedSegments[index];
+    const source = inputFile(data.source);
+    await makeWav(source, path.join(outputDir(stem), segment.wav), Number(segment.start), Number(segment.end));
+    data.deletedSegments.splice(index, 1);
+    data.segments = [...(data.segments || []), { ...segment, state: "pending" }].sort((a,b) => a.id.localeCompare(b.id));
+    data.updated = new Date().toISOString();
+    await writeJson(manifestPath, data);
+    const verified = await buildMetadata();
+    res.json({ ok: true, restored: segment.id, remainingDeleted: data.deletedSegments.length, verified });
+  } catch (error) { res.status(500).json({ error: error.message || "Unable to restore clip." }); }
+});
+app.patch("/api/recordings/:stem/speaker", async (req, res) => {
+  const stem = safeName(req.params.stem);
+  const file = path.join(outputDir(stem), "segments.json");
+  const data = await readJson(file, null);
+  if (!data) return res.status(404).json({ error: "Recording not found." });
+  const speaker = String(req.body?.speaker_id || "").trim();
+  if (!/^[\\p{L}\\p{N}_-]{1,64}$/u.test(speaker)) return res.status(400).json({ error: "Speaker ID may contain letters, numbers, _ and - (1-64 characters)." });
+  data.speaker_id = speaker;
+  data.updated = new Date().toISOString();
+  await writeJson(file, data);
+  await buildMetadata();
+  res.json({ ok: true, speaker_id: speaker });
+});
+app.get("/api/clips/:stem/:id/quality", async (req, res) => {
+  try {
+    const stem = safeName(req.params.stem);
+    const data = await readJson(path.join(outputDir(stem), "segments.json"), null);
+    const segment = data?.segments?.find(item => item.id === req.params.id);
+    if (!segment) return res.status(404).json({ error: "Clip not found." });
+    const file = path.join(outputDir(stem), path.basename(segment.wav));
+    const duration = Number((await run("ffprobe", ["-v","error","-show_entries","format=duration","-of","default=noprint_wrappers=1:nokey=1",file])).trim());
+    const child = spawn("ffmpeg", ["-hide_banner","-nostats","-i",file,"-af","volumedetect,silencedetect=noise=-45dB:d=0.12","-f","null","-"], {stdio:["ignore","ignore","pipe"]});
+    let log = "";
+    child.stderr.on("data", chunk => log += chunk.toString());
+    const code = await new Promise((resolve,reject)=>{child.on("error",reject);child.on("close",resolve);});
+    if (code !== 0) throw new Error("Audio analysis failed.");
+    const mean = Number((log.match(/mean_volume:\s*(-?[\\d.]+) dB/) || [])[1]);
+    const peak = Number((log.match(/max_volume:\s*(-?[\\d.]+) dB/) || [])[1]);
+    const silence = [...log.matchAll(/silence_(start|end):\\s*([\\d.]+)/g)].map(m=>({kind:m[1],time:Number(m[2])}));
+    const issues = [];
+    if (duration < 1) issues.push("Very short clip (under 1 second).");
+    if (duration > 15) issues.push("Long clip (over 15 seconds); consider splitting.");
+    if (Number.isFinite(mean) && mean < -35) issues.push("Audio level is very low.");
+    if (Number.isFinite(peak) && peak > -1) issues.push("Audio may be clipping.");
+    if (silence.some(x=>x.kind==="start" && x.time>0.25)) issues.push("Noticeable silence at the beginning.");
+    if (silence.some(x=>x.kind==="end" && duration-x.time>0.25)) issues.push("Noticeable silence at the end.");
+    const rate = segment.text.length / Math.max(duration,0.01);
+    if (rate > 25) issues.push("Text is unusually long for the clip duration.");
+    if (rate < 1.5 && segment.text.length > 8) issues.push("Text may be too short for the clip duration.");
+    res.json({ ok:true, duration:Number(duration.toFixed(3)), mean_volume:Number.isFinite(mean)?mean:null, peak_volume:Number.isFinite(peak)?peak:null, silence, status:issues.length?"warning":"good", issues });
+  } catch(error) { res.status(500).json({error:error.message || "Quality check failed."}); }
+});
+app.get("/api/dashboard", async (_req,res) => {
+  const items = await allManifests();
+  let clips=0, verified=0, pending=0, seconds=0, deleted=0, speakers=new Set();
+  for (const item of items) {
+    const data=item.data, segments=data.segments||[];
+    speakers.add(data.speaker_id||"speaker_01");
+    clips+=segments.length;
+    verified+=segments.filter(s=>s.state==="verified").length;
+    pending+=segments.filter(s=>s.state!=="verified").length;
+    deleted+=(data.deletedSegments||[]).length;
+    seconds+=segments.filter(s=>s.state==="verified").reduce((n,s)=>n+Math.max(0,Number(s.end)-Number(s.start)),0);
+  }
+  res.json({recordings:items.length,clips,verified,pending,deleted,speakers:speakers.size,verified_seconds:Number(seconds.toFixed(2)),verified_hours:Number((seconds/3600).toFixed(2))});
+});
+\napp.get("/api/metadata.csv", async (_req, res) => {
   await buildMetadata();
   res.download(path.join(OUTPUT, "metadata.csv"));
 });
