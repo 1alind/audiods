@@ -124,3 +124,9 @@ footer{display:flex;justify-content:space-between;gap:12px;padding:18px 3px 35px
 .deleted-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid #34435f88;font-size:12px;color:var(--muted)}
 .deleted-row span{overflow-wrap:anywhere}
 @media(max-width:620px){.stats-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.speaker-row{flex-wrap:wrap}.speaker-row label{width:100%}.speaker-row input{flex-basis:55%}.deleted-row{align-items:flex-start}}
+
+.validation-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:14px}
+.validation-good{color:#a8e6ae}
+.validation-warning{color:#ffe0a0}
+.validation-error{color:#ffadb5}
+@media(max-width:620px){.validation-actions{align-items:stretch;flex-direction:column}.validation-actions button{width:100%}}
