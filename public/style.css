@@ -198,3 +198,13 @@ footer{display:flex;justify-content:space-between;gap:12px;padding:18px 3px 35px
 .report-row.suspicious,.report-row.error{border-left:3px solid #a94c59}
 .report-row.review{border-left:3px solid #9a7837}
 @media(max-width:520px){.report-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.report-rows{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.report-row{padding:9px}.report-row-head{align-items:flex-start;flex-direction:column;gap:3px}.report-row p{font-size:11px}.report-head{align-items:flex-start;flex-direction:row;justify-content:space-between}.report-audio{display:block;width:100%;max-width:100%;height:38px;margin-top:10px}}
+
+
+.report-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.report-actions button{flex:1;min-width:0}
+.report-editor{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:12px;padding:12px;border:1px solid var(--line);border-radius:9px;background:#0b1425}
+.report-editor label{display:grid;gap:5px;color:var(--muted);font-size:12px;font-weight:700}
+.report-editor input,.report-editor textarea{width:100%;min-width:0;background:#0b1020;color:var(--text);border:1px solid #52617c;border-radius:8px;padding:10px;font:inherit;font-size:14px}
+.report-editor .report-text-label,.report-editor .report-actions{grid-column:1/-1}
+.report-editor textarea{resize:vertical;line-height:1.5}
+@media(max-width:520px){.report-actions{flex-direction:column}.report-actions button{width:100%}.report-editor{gap:8px;padding:9px}}
