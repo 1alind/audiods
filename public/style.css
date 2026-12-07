@@ -91,3 +91,12 @@ footer{display:flex;justify-content:space-between;gap:12px;padding:18px 3px 35px
 
 .queue-actions{display:flex;align-items:center;gap:12px}
 @media(max-width:620px){.queue-actions{flex-wrap:wrap;justify-content:flex-end}}
+
+.clip-editor{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:13px}
+.clip-editor label{display:flex;flex-direction:column;gap:6px;color:var(--muted);font-size:12px;font-weight:700}
+.clip-editor input,.clip-editor textarea{width:100%;min-width:0;border:1px solid #52617c;border-radius:8px;background:#0b1220;color:var(--text);padding:10px 11px;font-size:15px;line-height:1.5}
+.clip-editor textarea{resize:vertical;min-height:68px}
+.clip-editor .text-editor-label{grid-column:1/-1}
+.clip-actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:12px}
+.clip-actions button{flex:1}
+@media(max-width:480px){.clip-editor{grid-template-columns:1fr 1fr}.clip-actions{flex-direction:column}.clip-actions button{width:100%}}
