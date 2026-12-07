@@ -100,3 +100,8 @@ footer{display:flex;justify-content:space-between;gap:12px;padding:18px 3px 35px
 .clip-actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:12px}
 .clip-actions button{flex:1}
 @media(max-width:480px){.clip-editor{grid-template-columns:1fr 1fr}.clip-actions{flex-direction:column}.clip-actions button{width:100%}}
+
+.hf-upload-row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:-5px 0 16px;padding:13px;border:1px solid var(--line);border-radius:10px;background:#0b1425}
+.delete-clip{border:1px solid #a94c59;border-radius:8px;background:#3a1b26;color:#ffd7dc;padding:9px 13px;font-size:13px;font-weight:700;cursor:pointer;min-height:40px}
+.delete-clip:disabled{opacity:.5;cursor:wait}
+@media(max-width:620px){.hf-upload-row{align-items:stretch;flex-direction:column}.hf-upload-row button{width:100%}}
