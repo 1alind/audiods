@@ -879,10 +879,11 @@ async function runYoutubeSubtitleTask(inputs) {
         const manualReady=!oldManual.length||hasLanguageFiles(manualFiles,String(old.id),oldManual);
         const autoReady=!oldAuto.length||hasLanguageFiles(automaticFiles,String(old.id),oldAuto);
         if(manualReady&&autoReady&&(old.manualDownloaded||!oldManual.length)&&(old.automaticDownloaded||!oldAuto.length)){
-          results[index]={...old,skipped:true};
+          results[index]={...old,duration,skipped:true};
           done++;
           updateProgress();
           return;
+        }
         }
         const manual=Object.keys(info.subtitles||{});
         const automatic=Object.keys(info.automatic_captions||{});
