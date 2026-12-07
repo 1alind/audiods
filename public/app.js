@@ -4,7 +4,8 @@ function toast(message){const el=$("toast");el.textContent=message;el.classList.
 async function api(url,options={}){const response=await fetch(url,options);const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||"Request failed");return data}
 $("refresh").addEventListener("click",refresh);
 $("dashboardRefresh").addEventListener("click",refreshDashboard);
-$("saveSpeaker").addEventListener("click",saveSpeaker);\n$("validateDataset").addEventListener("click",validateDataset);
+$("saveSpeaker").addEventListener("click",saveSpeaker);
+$("validateDataset").addEventListener("click",validateDataset);
 $("hfDownloadBtn").addEventListener("click",downloadHuggingFace);
 $("uploadVerifiedBtn").addEventListener("click",uploadVerified);
 async function refreshHfUploadStatus(){
