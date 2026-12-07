@@ -1,70 +1,54 @@
 # AudioDS
 
-A local MP3 + SRT dataset preparation studio for Android/Termux. The phone runs the processing engine and serves a browser UI to devices on the same Wi-Fi network.
+AudioDS is a local Termux app that downloads the public source dataset to your Android phone, automatically creates WAV clips from matching subtitles, and lets you review the results in a browser over Wi-Fi.
 
-## Install on Termux
+## Install
 
-    pkg update && pkg upgrade
-    pkg install nodejs ffmpeg git
-    termux-setup-storage
-    git clone https://github.com/1alind/audiods.git
-    cd audiods
-    npm install
-    mkdir -p ~/storage/shared/AudioDS/input
+```bash
+pkg update && pkg upgrade
+pkg install nodejs ffmpeg git
+git clone https://github.com/1alind/audiods.git
+cd audiods
+npm install
+```
 
-Copy matching MP3 and SRT files into:
+## Run
 
-    ~/storage/shared/AudioDS/input
+```bash
+npm start
+```
 
-Example:
+Open the same-Wi-Fi address printed by Termux, usually `http://PHONE-IP:8787`.
 
-    sample.mp3
-    sample.srt
+## One-button workflow
 
-The basenames must match.
+Press **Download & process all** in the website. AudioDS automatically:
 
-## Start the Wi-Fi website
+1. Lists MP3 and SRT files in the public Hugging Face folder:
+   https://huggingface.co/datasets/nobies/myaudio/tree/main/original_audio
+2. Downloads missing or changed files directly into this phone's `data/input` folder. Files with matching sizes are skipped.
+3. Matches each MP3 with its SRT by filename.
+4. Creates one WAV per valid subtitle cue using FFmpeg.
+5. Converts audio to 24 kHz, mono, PCM signed 16-bit.
+6. Shows a live progress bar for downloading and WAV processing.
+7. Makes the clips available for listening and manual verification.
 
-    npm start
+No Hugging Face token is needed for this public dataset. Source files and generated clips stay on this device.
 
-AudioDS prints a local address such as:
+## Review and export
 
-    http://192.168.1.25:8787
+- Open **Review clips** for a recording.
+- Listen to each WAV and mark it verified.
+- Download `metadata.csv`. It contains verified clips only.
 
-Open that address on your phone, tablet, or another device connected to the same Wi-Fi network. Keep Termux running while using it. Use the address printed by your own phone, not the example above.
+## Storage
 
-To use a different port:
-
-    PORT=9000 npm start
-
-To restrict access to the phone itself instead of the LAN:
-
-    HOST=127.0.0.1 npm start
-
-## Download source files from Hugging Face
-
-The website includes a **Download to device** button connected to the public dataset folder:
-
-    https://huggingface.co/datasets/nobies/myaudio/tree/main/original_audio
-
-AudioDS lists the folder contents and downloads matching MP3 and SRT files directly into `data/input` on the phone. Files with the same name and size are skipped. Downloaded files then appear in the normal processing queue. No Hugging Face token is required for this public dataset.
-
-## What it does
-
-- Upload MP3 and SRT files through the website.
-- Match files by basename.
-- Cut each subtitle cue into a separate WAV with FFmpeg.
-- Convert to 24 kHz mono PCM16 WAV.
-- Preview clips in the browser.
-- Mark clips verified or pending.
-- Download metadata.csv containing verified clips only.
-
-Uploaded source files and generated data are stored locally in the repository's data folder. They are not uploaded to a cloud service.
+- Source MP3/SRT: `data/input`
+- WAV clips and manifests: `data/output/RECORDING_NAME/`
+- Metadata: `data/output/metadata.csv`
 
 ## Notes
 
-- This is a local-network tool, not a public website.
-- Use it only on a trusted Wi-Fi network. Anyone who can reach the open port can use the local interface.
-- Do not expose this port to the public internet.
-- Android may pause background processes; keep Termux active during long processing jobs.
-- FFmpeg is required. Node dependencies are installed by npm.
+- Keep Termux running and prevent Android from sleeping it during long runs.
+- Use only on a trusted Wi-Fi network. The local server listens on the LAN; do not expose port 8787 to the public internet.
+- If a download or processing step fails, the progress panel shows the error. Press **Run again** to retry; already downloaded files and unchanged WAV clips are reused.
