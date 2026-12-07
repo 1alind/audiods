@@ -183,7 +183,7 @@ function renderAutoCheckReportRows(){
   if(!report)return;
   const shown=reportFilter==="all"?(report.results||[]):(report.results||[]).filter(item=>item.status===reportFilter);
   rows.replaceChildren();
-  if(!shown.length){const empty=document.createElement("p");empty.className="muted";empty.textContent=reportSuspiciousOnly?"No suspicious clips.":"No automatic check results yet.";rows.appendChild(empty);return}
+  if(!shown.length){const empty=document.createElement("p");empty.className="muted";empty.textContent=reportFilter==="suspicious"?"No suspicious clips.":"No clips in this filter.";rows.appendChild(empty);return}
   shown.forEach(item=>{
     const article=document.createElement("article");article.className="report-row "+item.status;
     const head=document.createElement("div");head.className="report-row-head";
@@ -205,8 +205,18 @@ function renderAutoCheckReportRows(){
       article.appendChild(audio);
       const actions=document.createElement("div");actions.className="report-actions";
       const edit=document.createElement("button");edit.type="button";edit.className="quiet";edit.textContent="View / edit clip";
+      const clean=document.createElement("button");clean.type="button";clean.className="mark-clean";clean.textContent=item.manuallyMarkedClean?"Marked clean ✓":"Mark as clean";
+      clean.disabled=!!item.manuallyMarkedClean;
       const remove=document.createElement("button");remove.type="button";remove.className="delete-clip";remove.textContent="Delete permanently";
-      actions.append(edit,remove);article.appendChild(actions);
+      actions.append(edit,clean,remove);article.appendChild(actions);
+      clean.addEventListener("click",async()=>{
+        if(!confirm("Mark this clip as clean? It will be excluded from future automatic rechecks unless its timing changes."))return;
+        clean.disabled=true;clean.textContent="Saving…";
+        try{
+          await api("/api/auto-check/"+encodeURIComponent(stem)+"/"+encodeURIComponent(clipId)+"/mark-clean",{method:"POST"});
+          toast("Clip marked as clean.");await loadAutoCheckReport();
+        }catch(error){toast(error.message);clean.disabled=false;clean.textContent="Mark as clean"}
+      });
       edit.addEventListener("click",async()=>{
         if(article.querySelector(".report-editor"))return;
         edit.disabled=true;
