@@ -756,12 +756,12 @@ function youtubeUrl(value) {
   try { parsed = new URL(String(value).trim()); } catch { throw new Error("Invalid YouTube URL: " + value); }
   const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
   if (!["youtube.com","m.youtube.com","music.youtube.com","youtu.be","youtube-nocookie.com"].includes(host)) {
-    throw new Error("Only YouTube video URLs are accepted: " + value);
+    throw new Error("Only YouTube channel or video URLs are accepted: " + value);
   }
-  if (host === "youtu.be" && !parsed.pathname.slice(1)) throw new Error("YouTube URL has no video ID.");
-  if (host !== "youtu.be" && !parsed.searchParams.get("v") && !/^\/(shorts|live|embed)\/[^/]+/.test(parsed.pathname)) {
-    throw new Error("Please use a YouTube video, Shorts, or live-video URL.");
-  }
+  const channelPath = /^\/(?:@[^/]+|channel\/[^/]+|c\/[^/]+|user\/[^/]+)(?:\/videos)?\/?$/.test(parsed.pathname);
+  const videoPath = host === "youtu.be" ? !!parsed.pathname.slice(1) :
+    !!parsed.searchParams.get("v") || /^\/(shorts|live|embed)\/[^/]+/.test(parsed.pathname);
+  if (!channelPath && !videoPath) throw new Error("Use a YouTube channel /videos page or video URL.");
   return parsed.toString();
 }
 function runYtDlp(args) {
@@ -774,14 +774,42 @@ function runYtDlp(args) {
     child.on("close",code=>code===0?resolve(stdout.trim()):reject(new Error(stderr.trim().slice(-1800)||"yt-dlp exited with code "+code)));
   });
 }
-async function runYoutubeSubtitleTask(urls) {
-  youtubeSubtitleTask={running:true,phase:"checking",percent:0,message:"Checking YouTube subtitle tracks…",done:0,total:urls.length,current:"",results:[],error:null,updated:Date.now()};
+async function expandYoutubeInputs(inputs) {
+  const videos=[];
+  for(const url of inputs){
+    const parsed=new URL(url);
+    if(/^\/(?:@[^/]+|channel\/[^/]+|c\/[^/]+|user\/[^/]+)(?:\/videos)?\/?$/.test(parsed.pathname)){
+      youtubeSubtitleTask.phase="listing";
+      youtubeSubtitleTask.current="Reading channel video list";
+      youtubeSubtitleTask.message="Finding every video in the channel…";
+      const raw=await runYtDlp(["--flat-playlist","--dump-single-json","--no-warnings",url]);
+      const info=JSON.parse(raw);
+      const entries=Array.isArray(info.entries)?info.entries:[];
+      for(const entry of entries){
+        if(!entry||!entry.id)continue;
+        videos.push({url:"https://www.youtube.com/watch?v="+encodeURIComponent(entry.id),title:String(entry.title||"YouTube video"),id:String(entry.id)});
+      }
+    }else{
+      videos.push({url,title:"",id:""});
+    }
+  }
+  const unique=[...new Map(videos.map(item=>[item.id||item.url,item])).values()];
+  if(!unique.length)throw new Error("No videos were found in the supplied channel or URL list.");
+  if(unique.length>500)throw new Error("This request found "+unique.length+" videos. The safety limit is 500 videos per run.");
+  return unique;
+}
+async function runYoutubeSubtitleTask(inputs) {
+  youtubeSubtitleTask={running:true,phase:"listing",percent:0,message:"Preparing video list…",done:0,total:0,current:"",results:[],error:null,updated:Date.now()};
   try {
     await fs.mkdir(path.join(YT_SUBTITLE_DIR,"manual"),{recursive:true});
     await fs.mkdir(path.join(YT_SUBTITLE_DIR,"automatic"),{recursive:true});
-    for(let i=0;i<urls.length;i++){
-      const url=urls[i];
-      youtubeSubtitleTask.current="Video "+(i+1)+" / "+urls.length;
+    const videos=await expandYoutubeInputs(inputs);
+    youtubeSubtitleTask.total=videos.length;
+    youtubeSubtitleTask.phase="checking";
+    youtubeSubtitleTask.message="Found "+videos.length+" video(s). Checking subtitle tracks…";
+    for(let i=0;i<videos.length;i++){
+      const video=videos[i],url=video.url;
+      youtubeSubtitleTask.current="Video "+(i+1)+" / "+videos.length;
       youtubeSubtitleTask.phase="checking";
       youtubeSubtitleTask.message="Reading available subtitle languages…";
       youtubeSubtitleTask.updated=Date.now();
@@ -790,7 +818,7 @@ async function runYoutubeSubtitleTask(urls) {
         const info=JSON.parse(raw);
         const manual=Object.keys(info.subtitles||{});
         const automatic=Object.keys(info.automatic_captions||{});
-        const record={id:String(info.id||""),title:String(info.title||"YouTube video"),url,manual,automatic,manualDownloaded:false,automaticDownloaded:false,error:null};
+        const record={id:String(info.id||video.id||""),title:String(info.title||video.title||"YouTube video"),url,manual,automatic,manualDownloaded:false,automaticDownloaded:false,error:null};
         const outputBase=path.join(YT_SUBTITLE_DIR,"manual","%(id)s.%(language)s.%(ext)s");
         if(manual.length){
           youtubeSubtitleTask.phase="downloading";
@@ -808,17 +836,17 @@ async function runYoutubeSubtitleTask(urls) {
         if(!manual.length&&!automatic.length)record.error="No subtitles are available for this video.";
         youtubeSubtitleTask.results.push(record);
       }catch(error){
-        youtubeSubtitleTask.results.push({url,title:"",manual:[],automatic:[],error:error.message});
+        youtubeSubtitleTask.results.push({url,title:video.title||"",manual:[],automatic:[],error:error.message});
       }
       youtubeSubtitleTask.done=i+1;
-      youtubeSubtitleTask.percent=Math.round((i+1)/urls.length*100);
-      youtubeSubtitleTask.message="Processed "+(i+1)+" / "+urls.length+" video(s).";
+      youtubeSubtitleTask.percent=Math.round((i+1)/videos.length*100);
+      youtubeSubtitleTask.message="Processed "+(i+1)+" / "+videos.length+" video(s).";
       youtubeSubtitleTask.updated=Date.now();
     }
-    const index={updated:new Date().toISOString(),videos:youtubeSubtitleTask.results};
+    const index={updated:new Date().toISOString(),channelInputs:inputs,videos:youtubeSubtitleTask.results};
     await writeJson(path.join(YT_SUBTITLE_DIR,"index.json"),index);
     youtubeSubtitleTask.phase="complete";
-    youtubeSubtitleTask.message="Finished. Subtitles saved on this phone in data/youtube-subtitles.";
+    youtubeSubtitleTask.message="Finished. Subtitles saved locally in data/youtube-subtitles.";
     youtubeSubtitleTask.percent=100;
   }catch(error){
     youtubeSubtitleTask.phase="error";youtubeSubtitleTask.error=error.message;youtubeSubtitleTask.message=error.message;
@@ -832,8 +860,8 @@ app.post("/api/youtube-subtitles/start",(req,res)=>{
   const raw=String(req.body?.urls||"");
   const values=Array.isArray(req.body?.urls)?req.body.urls:raw.split(/\r?\n/);
   const urls=[...new Set(values.map(value=>String(value).trim()).filter(Boolean))];
-  if(!urls.length)return res.status(400).json({error:"Paste at least one YouTube video URL."});
-  if(urls.length>20)return res.status(400).json({error:"You can process up to 20 YouTube URLs at a time."});
+  if(!urls.length)return res.status(400).json({error:"Paste at least one YouTube channel or video URL."});
+  if(urls.length>20)return res.status(400).json({error:"You can submit up to 20 channel/video URLs at a time."});
   let valid;
   try{valid=urls.map(youtubeUrl);}catch(error){return res.status(400).json({error:error.message});}
   runYoutubeSubtitleTask(valid);
