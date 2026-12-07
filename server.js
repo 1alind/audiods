@@ -259,9 +259,7 @@ app.post("/api/hf/upload", async (_req, res) => {
     await buildMetadata();
     files.push({ path: "verified_clips/metadata.csv", content: pathToFileURL(path.join(OUTPUT, "metadata.csv")) });
     const { uploadFiles } = await import("@huggingface/hub");
-    await uploadFiles({ repo: { type: "dataset", name: HF_REPO }, accessToken: HF_TOKEN, files,
-      commitTitle: "Add " + count + " verified AudioDS clips",
-      commitDescription: "Upload reviewed WAV clips and verified metadata.csv from AudioDS." });
+    await uploadFiles({ repo: { type: "dataset", name: HF_REPO }, accessToken: HF_TOKEN, files });
     res.json({ ok: true, uploaded: count, repo: HF_REPO, folder: "verified_clips" });
   } catch (error) {
     console.error("Hugging Face upload failed:", error);
@@ -367,7 +365,7 @@ app.get("/api/wav/:stem/:file", (req, res) => {
 app.delete("/api/clips/:stem/:id", async (req, res) => {
   try {
     const stem = safeName(req.params.stem);
-    if (!/^\\d{5}$/.test(req.params.id)) return res.status(400).json({ error: "Invalid clip ID." });
+    if (!/^\d{5}$/.test(req.params.id)) return res.status(400).json({ error: "Invalid clip ID." });
     const manifestPath = path.join(outputDir(stem), "segments.json");
     const data = await readJson(manifestPath, null);
     if (!data) return res.status(404).json({ error: "Recording has not been processed." });
@@ -384,7 +382,7 @@ app.delete("/api/clips/:stem/:id", async (req, res) => {
 app.patch("/api/clips/:stem/:id/edit", async (req, res) => {
   try {
     const stem = safeName(req.params.stem);
-    if (!/^\\d{5}$/.test(req.params.id)) return res.status(400).json({ error: "Invalid clip ID." });
+    if (!/^\d{5}$/.test(req.params.id)) return res.status(400).json({ error: "Invalid clip ID." });
     const manifestPath = path.join(outputDir(stem), "segments.json");
     const data = await readJson(manifestPath, null);
     if (!data) return res.status(404).json({ error: "Recording has not been processed." });
