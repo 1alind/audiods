@@ -13,6 +13,7 @@ const ROOT = __dirname;
 const DATA = path.join(ROOT, "data");
 const INPUT = path.join(DATA, "input");
 const OUTPUT = path.join(DATA, "output");
+const VERIFIED_FILE = path.join(OUTPUT, "verified-clips.json");
 const PORT = Number(process.env.PORT || 8787);
 const HOST = process.env.HOST || "0.0.0.0";
 const HF_REPO = "nobies/myaudio";
@@ -72,8 +73,14 @@ async function readJson(file, fallback) {
   try { return JSON.parse(await fs.readFile(file, "utf8")); } catch { return fallback; }
 }
 async function writeJson(file, data) {
-  await fs.writeFile(file, JSON.stringify(data, null, 2) + "\n");
+  const temp = file + ".tmp";
+  await fs.writeFile(temp, JSON.stringify(data, null, 2) + "\n");
+  await fs.rename(temp, file);
 }
+async function readVerified() { return readJson(VERIFIED_FILE, { version: 1, clips: [] }); }
+async function writeVerified(data) { await writeJson(VERIFIED_FILE, data); }
+function verifiedKey(stem, id) { return safeName(stem) + "/" + String(id); }
+async function verifiedForStem(stem) { const archive = await readVerified(); return archive.clips.filter(item => item.stem === safeName(stem)); }
 async function getDuration(file) {
   const raw = await run("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", file]);
   const duration = Number(raw);
@@ -167,11 +174,13 @@ async function processRecording(job, onProgress = () => {}, speakerId = "speaker
   const old = await readJson(manifestPath, { segments: [] });
   const previous = new Map((old.segments || []).map(item => [item.id, item]));
   const deletedSegments = Array.isArray(old.deletedSegments) ? old.deletedSegments : [];
+  const archive = await readVerified();
+  const archivedIds = new Set(archive.clips.filter(item => item.stem === safeName(job.stem)).map(item => item.id));
   const segments = [];
   let created = 0, reused = 0, skipped = 0;
   for (let i = 0; i < cues.length; i++) {
     const cue = cues[i], id = String(i + 1).padStart(5, "0"), wav = id + ".wav", target = path.join(dir, wav);
-    if (cue.end > duration + 0.15 || deletedSegments.some(item => item.start === cue.start && item.end === cue.end && item.text === cue.text)) { skipped++; onProgress(i + 1, cues.length); continue; }
+    if (archivedIds.has(id) || cue.end > duration + 0.15 || deletedSegments.some(item => item.start === cue.start && item.end === cue.end && item.text === cue.text)) { skipped++; onProgress(i + 1, cues.length); continue; }
     const prev = previous.get(id);
     const same = prev && old.sourceSize === sourceStat.size && old.sourceMtimeMs === sourceStat.mtimeMs && prev.text === cue.text && Math.abs(prev.start - cue.start) < 0.001 && Math.abs(prev.end - cue.end) < 0.001;
     const exists = await fs.stat(target).then(stat => stat.isFile()).catch(() => false);
@@ -200,16 +209,14 @@ async function allManifests() {
 }
 async function buildMetadata(targetFile = path.join(OUTPUT, "metadata.csv"), prefix = "") {
   const rows = [["file_name", "text", "speaker_id", "language", "source_file", "start", "end", "duration", "sample_rate", "channels"]];
-  for (const item of await allManifests()) {
-    for (const segment of item.data.segments || []) {
-      if (segment.state !== "verified") continue;
-      rows.push([
-        prefix + path.relative(OUTPUT, path.join(path.dirname(item.file), segment.wav)).split(path.sep).join("/"),
-        segment.text, item.data.speaker_id || "speaker_01", item.data.language || "und", item.data.source,
-        Number(segment.start).toFixed(3), Number(segment.end).toFixed(3),
-        (Number(segment.end) - Number(segment.start)).toFixed(3), 24000, 1
-      ]);
-    }
+  const archive = await readVerified();
+  for (const clip of archive.clips) {
+    const relative = path.join(clip.stem, path.basename(clip.wav)).split(path.sep).join("/");
+    rows.push([
+      prefix + relative, clip.text, clip.speaker_id || "speaker_01", clip.language || "und", clip.source,
+      Number(clip.start).toFixed(3), Number(clip.end).toFixed(3),
+      (Number(clip.end) - Number(clip.start)).toFixed(3), 24000, 1
+    ]);
   }
   await fs.writeFile(targetFile, rows.map(row => row.map(csv).join(",")).join("\n") + "\n");
   return rows.length - 1;
@@ -226,9 +233,9 @@ async function listJobs() {
     const segments = manifest?.segments || [];
     jobs.push({
       stem, audio, srt: srt || null, ready: srts.has(stem.toLocaleLowerCase()),
-      count: segments.length,
-      verified: segments.filter(s => s.state === "verified").length,
-      pending: segments.filter(s => s.state !== "verified").length,
+      count: segments.length + (await verifiedForStem(stem)).length,
+      verified: (await verifiedForStem(stem)).length,
+      pending: segments.length,
       processed: segments.length > 0
     });
   }
@@ -237,23 +244,18 @@ async function listJobs() {
 
 
 app.get("/api/hf/status", async (_req, res) => {
-  const items = await allManifests();
-  const verified = items.reduce((sum, item) => sum + (item.data.segments || []).filter(s => s.state === "verified").length, 0);
-  res.json({ configured: !!HF_TOKEN, repo: HF_REPO, verified });
+  const archive = await readVerified();
+  res.json({ configured: !!HF_TOKEN, repo: HF_REPO, verified: archive.clips.length });
 });
 app.post("/api/hf/upload", async (_req, res) => {
   if (!HF_TOKEN) return res.status(400).json({ error: "Set HF_TOKEN in Termux before starting AudioDS. Use a Hugging Face write token." });
   try {
-    const items = await allManifests();
+    const archive = await readVerified();
     const files = [];
-    for (const item of items) {
-      const stem = path.basename(path.dirname(item.file));
-      for (const segment of item.data.segments || []) {
-        if (segment.state !== "verified") continue;
-        const local = path.join(path.dirname(item.file), path.basename(segment.wav));
-        const exists = await fs.stat(local).then(s => s.isFile()).catch(() => false);
-        if (exists) files.push({ path: "verified_clips/" + stem + "/" + path.basename(segment.wav), content: pathToFileURL(local) });
-      }
+    for (const segment of archive.clips) {
+      const local = path.join(outputDir(segment.stem), path.basename(segment.wav));
+      const exists = await fs.stat(local).then(s => s.isFile()).catch(() => false);
+      if (exists) files.push({ path: "verified_clips/" + segment.stem + "/" + path.basename(segment.wav), content: pathToFileURL(local) });
     }
     if (!files.length) return res.status(400).json({ error: "There are no verified WAV clips to upload." });
     const count = files.length;
@@ -357,7 +359,8 @@ app.get("/api/clips/:stem", async (req, res) => {
   const file = path.join(outputDir(req.params.stem), "segments.json");
   const data = await readJson(file, null);
   if (!data) return res.status(404).json({ error: "No processed clips yet." });
-  res.json(data);
+  const archived = await verifiedForStem(req.params.stem);
+  res.json({ ...data, verifiedCount: archived.length });
 });
 app.get("/api/wav/:stem/:file", (req, res) => {
   const stem = safeName(req.params.stem), file = path.basename(req.params.file);
@@ -432,18 +435,36 @@ app.patch("/api/clips/:stem/:id/edit", async (req, res) => {
   }
 });
 app.patch("/api/clips/:stem/:id", async (req, res) => {
-  const state = req.body?.state;
-  if (!["verified", "pending"].includes(state)) return res.status(400).json({ error: "Invalid review state." });
-  const file = path.join(outputDir(req.params.stem), "segments.json");
-  const data = await readJson(file, null);
-  if (!data) return res.sendStatus(404);
-  const segment = (data.segments || []).find(s => s.id === req.params.id);
-  if (!segment) return res.sendStatus(404);
-  segment.state = state;
-  data.updated = new Date().toISOString();
-  await writeJson(file, data);
-  const verified = await buildMetadata();
-  res.json({ ok: true, state, verified });
+  try {
+    const stem = safeName(req.params.stem), id = req.params.id;
+    if (!/^\\d{5}$/.test(id)) return res.status(400).json({ error: "Invalid clip ID." });
+    const file = path.join(outputDir(stem), "segments.json");
+    const data = await readJson(file, null);
+    if (!data) return res.sendStatus(404);
+    const archive = await readVerified();
+    const key = verifiedKey(stem, id);
+    const archivedIndex = archive.clips.findIndex(item => verifiedKey(item.stem, item.id) === key);
+    if (req.body?.state === "verified") {
+      const index = (data.segments || []).findIndex(item => item.id === id);
+      if (index < 0) return res.status(404).json({ error: "Clip not found in review queue." });
+      const [segment] = data.segments.splice(index, 1);
+      if (archivedIndex < 0) archive.clips.push({
+        stem, id, wav: segment.wav, start: segment.start, end: segment.end, text: segment.text,
+        speaker_id: data.speaker_id || "speaker_01", language: data.language || "und", source: data.source,
+        verifiedAt: new Date().toISOString()
+      });
+      await writeVerified(archive);
+    } else if (req.body?.state === "pending") {
+      if (archivedIndex < 0) return res.status(404).json({ error: "Verified clip not found." });
+      const [segment] = archive.clips.splice(archivedIndex, 1);
+      data.segments = [...(data.segments || []), { id, wav: segment.wav, start: segment.start, end: segment.end, text: segment.text, state: "pending" }].sort((a,b) => a.id.localeCompare(b.id));
+      await writeVerified(archive);
+    } else return res.status(400).json({ error: "Invalid review state." });
+    data.updated = new Date().toISOString();
+    await writeJson(file, data);
+    const verified = await buildMetadata();
+    res.json({ ok: true, state: req.body.state, verified });
+  } catch (error) { res.status(500).json({ error: error.message || "Unable to update verification." }); }
 });
 
 app.post("/api/clips/:stem/:id/restore", async (req, res) => {
@@ -479,6 +500,9 @@ app.patch("/api/recordings/:stem/speaker", async (req, res) => {
   data.language = language;
   data.updated = new Date().toISOString();
   await writeJson(file, data);
+  const archive = await readVerified();
+  for (const clip of archive.clips) if (clip.stem === stem) { clip.speaker_id = speaker; clip.language = language; }
+  await writeVerified(archive);
   await buildMetadata();
   res.json({ ok: true, speaker_id: speaker, language });
 });
@@ -512,46 +536,41 @@ app.get("/api/clips/:stem/:id/quality", async (req, res) => {
   } catch(error) { res.status(500).json({error:error.message || "Quality check failed."}); }
 });
 app.get("/api/dashboard", async (_req,res) => {
-  const items = await allManifests();
-  let clips=0, verified=0, pending=0, seconds=0, deleted=0, speakers=new Set();
+  const items = await allManifests(), archive = await readVerified();
+  let clips=0, pending=0, deleted=0, seconds=0, speakers=new Set();
   for (const item of items) {
     const data=item.data, segments=data.segments||[];
     speakers.add(data.speaker_id||"speaker_01");
     clips+=segments.length;
-    verified+=segments.filter(s=>s.state==="verified").length;
-    pending+=segments.filter(s=>s.state!=="verified").length;
+    pending+=segments.length;
     deleted+=(data.deletedSegments||[]).length;
-    seconds+=segments.filter(s=>s.state==="verified").reduce((n,s)=>n+Math.max(0,Number(s.end)-Number(s.start)),0);
   }
-  res.json({recordings:items.length,clips,verified,pending,deleted,speakers:speakers.size,verified_seconds:Number(seconds.toFixed(2)),verified_hours:Number((seconds/3600).toFixed(2))});
+  for (const clip of archive.clips) { speakers.add(clip.speaker_id||"speaker_01"); seconds+=Math.max(0,Number(clip.end)-Number(clip.start)); }
+  const verified=archive.clips.length;
+  res.json({recordings:items.length,clips:clips+verified,verified,pending,deleted,speakers:speakers.size,verified_seconds:Number(seconds.toFixed(2)),verified_hours:Number((seconds/3600).toFixed(2))});
 });
 app.get("/api/validate", async (_req,res) => {
   try {
-    const issues=[], seenText=new Map();let checked=0,verified=0,totalSeconds=0;
-    for(const item of await allManifests()){
-      const data=item.data,stem=path.basename(path.dirname(item.file));
-      for(const segment of data.segments||[]){
-        if(segment.state!=="verified") continue;
-        verified++;
-        const file=path.join(path.dirname(item.file),path.basename(segment.wav));
-        const exists=await fs.stat(file).then(x=>x.isFile()).catch(()=>false);
-        if(!exists){issues.push({stem,id:segment.id,level:"error",message:"Verified WAV file is missing."});continue;}
-        checked++;
-        if(!String(segment.text||"").trim()) issues.push({stem,id:segment.id,level:"error",message:"Transcript is empty."});
-        if(!data.speaker_id) issues.push({stem,id:segment.id,level:"warning",message:"Speaker ID is missing."});
-        if(!data.language||data.language==="und") issues.push({stem,id:segment.id,level:"warning",message:"Language code is not assigned."});
-        const normalized=String(segment.text||"").normalize("NFKC").toLocaleLowerCase() .replace(/[\s\p{P}]+/gu," ").trim();
-        if(normalized){if(seenText.has(normalized))issues.push({stem,id:segment.id,level:"warning",message:"Transcript duplicates "+seenText.get(normalized)+"."});else seenText.set(normalized,stem+" #"+segment.id);}
-        try{
-          const duration=await getDuration(file),expected=Number(segment.end)-Number(segment.start);
-          totalSeconds+=duration;
-          if(Math.abs(duration-expected)>0.15)issues.push({stem,id:segment.id,level:"error",message:"WAV duration does not match stored timestamps."});
-          const probe=await run("ffprobe",["-v","error","-select_streams","a:0","-show_entries","stream=sample_rate,channels","-of","csv=p=0",file]);
-          if(!/^24000,1$/.test(probe.trim()))issues.push({stem,id:segment.id,level:"error",message:"Expected 24000 Hz mono audio; found "+probe.trim()+"."});
-        }catch(error){issues.push({stem,id:segment.id,level:"error",message:"Audio validation failed: "+error.message});}
-      }
+    const issues=[], seenText=new Map(), archive=await readVerified();let checked=0,totalSeconds=0;
+    for(const clip of archive.clips){
+      const stem=clip.stem,file=path.join(outputDir(stem),path.basename(clip.wav));
+      const exists=await fs.stat(file).then(x=>x.isFile()).catch(()=>false);
+      if(!exists){issues.push({stem,id:clip.id,level:"error",message:"Verified WAV file is missing."});continue;}
+      checked++;
+      if(!String(clip.text||"").trim()) issues.push({stem,id:clip.id,level:"error",message:"Transcript is empty."});
+      if(!clip.speaker_id) issues.push({stem,id:clip.id,level:"warning",message:"Speaker ID is missing."});
+      if(!clip.language||clip.language==="und") issues.push({stem,id:clip.id,level:"warning",message:"Language code is not assigned."});
+      const normalized=String(clip.text||"").normalize("NFKC").toLocaleLowerCase().replace(/[\\s\\p{P}]+/gu," ").trim();
+      if(normalized){if(seenText.has(normalized))issues.push({stem,id:clip.id,level:"warning",message:"Transcript duplicates "+seenText.get(normalized)+"."});else seenText.set(normalized,stem+" #"+clip.id);}
+      try{
+        const duration=await getDuration(file),expected=Number(clip.end)-Number(clip.start);
+        totalSeconds+=duration;
+        if(Math.abs(duration-expected)>0.15)issues.push({stem,id:clip.id,level:"error",message:"WAV duration does not match stored timestamps."});
+        const probe=await run("ffprobe",["-v","error","-select_streams","a:0","-show_entries","stream=sample_rate,channels","-of","csv=p=0",file]);
+        if(!/^24000,1$/.test(probe.trim()))issues.push({stem,id:clip.id,level:"error",message:"Expected 24000 Hz mono audio; found "+probe.trim()+"."});
+      }catch(error){issues.push({stem,id:clip.id,level:"error",message:"Audio validation failed: "+error.message});}
     }
-    res.json({ok:issues.every(x=>x.level!=="error"),verified,checked,issues,total_seconds:Number(totalSeconds.toFixed(2)),errors:issues.filter(x=>x.level==="error").length,warnings:issues.filter(x=>x.level==="warning").length});
+    res.json({ok:issues.every(x=>x.level!=="error"),verified:archive.clips.length,checked,issues,total_seconds:Number(totalSeconds.toFixed(2)),errors:issues.filter(x=>x.level==="error").length,warnings:issues.filter(x=>x.level==="warning").length});
   }catch(error){res.status(500).json({error:error.message||"Dataset validation failed."});}
 });
 app.get("/api/metadata.csv", async (_req, res) => {
