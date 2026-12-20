@@ -225,3 +225,6 @@ footer{display:flex;justify-content:space-between;gap:12px;padding:18px 3px 35px
 
 .report-actions .mark-clean{border:1px solid #287b58;border-radius:8px;background:#174b38;color:#e8fff2;padding:9px 12px;font:inherit;font-weight:700;cursor:pointer;min-height:40px}
 .report-actions .mark-clean:disabled{opacity:.7;cursor:default}
+
+
+.hf-token-settings{margin-top:18px;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--panel-soft,rgba(255,255,255,.025))}.hf-token-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:10px}.hf-token-controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.hf-token-controls input{flex:1 1 220px;min-width:0}.hf-token-settings p{margin:9px 0 0;font-size:.82rem}.hf-token-controls button[hidden]{display:none}
