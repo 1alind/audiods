@@ -20,7 +20,7 @@ const YT_SUBTITLE_DIR = path.join(DATA, "youtube-subtitles");
 const PORT = Number(process.env.PORT || 8787);
 const HOST = process.env.HOST || "0.0.0.0";
 const HF_REPO = "nobies/myaudio";
-const HF_TOKEN = process.env.HF_TOKEN || "";
+const HF_TOKEN_FILE = path.join(DATA, "huggingface-token.txt");
 const HF_PATH = "original_audio";
 const HF_REVISION = "main";
 const HF_API = `https://huggingface.co/api/datasets/${HF_REPO}/tree/${HF_REVISION}/${HF_PATH}?recursive=true&expand=false&limit=1000`;
@@ -37,6 +37,12 @@ function setAuto(patch) { autoTask = { ...autoTask, ...patch, updated: Date.now(
 for (const dir of [INPUT, OUTPUT, path.join(ROOT, "public")]) {
   require("node:fs").mkdirSync(dir, { recursive: true });
 }
+
+let savedHfToken = process.env.HF_TOKEN || "";
+try {
+  const storedToken = require("node:fs").readFileSync(HF_TOKEN_FILE, "utf8").trim();
+  if (storedToken) savedHfToken = storedToken;
+} catch {}
 
 app.disable("x-powered-by");
 app.use(express.json({ limit: "1mb" }));
@@ -294,10 +300,24 @@ async function listJobs() {
 
 app.get("/api/hf/status", async (_req, res) => {
   const archive = await readVerified();
-  res.json({ configured: !!HF_TOKEN, repo: HF_REPO, verified: archive.clips.length });
+  res.json({ configured: !!savedHfToken, repo: HF_REPO, verified: archive.clips.length });
+});
+app.post("/api/hf/token", async (req, res) => {
+  const token = typeof req.body?.token === "string" ? req.body.token.trim() : "";
+  if (!/^hf_[A-Za-z0-9_-]{10,}$/.test(token)) return res.status(400).json({ error: "Enter a valid-looking Hugging Face token beginning with hf_." });
+  try {
+    await fs.writeFile(HF_TOKEN_FILE, token + "\n", { encoding: "utf8", mode: 0o600 });
+    await fs.chmod(HF_TOKEN_FILE, 0o600);
+    savedHfToken = token;
+    res.json({ ok: true, configured: true });
+  } catch (error) { res.status(500).json({ error: "Could not save the token on this device: " + error.message }); }
+});
+app.delete("/api/hf/token", async (_req, res) => {
+  try { await fs.rm(HF_TOKEN_FILE, { force: true }); savedHfToken = ""; res.json({ ok: true, configured: false }); }
+  catch (error) { res.status(500).json({ error: "Could not remove the saved token: " + error.message }); }
 });
 app.post("/api/hf/upload", async (_req, res) => {
-  if (!HF_TOKEN) return res.status(400).json({ error: "Set HF_TOKEN in Termux before starting AudioDS. Use a Hugging Face write token." });
+  if (!savedHfToken) return res.status(400).json({ error: "Add your Hugging Face write token in the website settings first." });
   try {
     const archive = await readVerified();
     const files = [];
@@ -312,7 +332,7 @@ app.post("/api/hf/upload", async (_req, res) => {
     await buildMetadata(uploadMetadataPath, "verified_clips/");
     files.push({ path: "verified_clips/metadata.csv", content: pathToFileURL(uploadMetadataPath) });
     const { uploadFiles } = await import("@huggingface/hub");
-    await uploadFiles({ repo: { type: "dataset", name: HF_REPO }, accessToken: HF_TOKEN, files });
+    await uploadFiles({ repo: { type: "dataset", name: HF_REPO }, accessToken: savedHfToken, files });
     res.json({ ok: true, uploaded: count, repo: HF_REPO, folder: "verified_clips" });
   } catch (error) {
     console.error("Hugging Face upload failed:", error);
