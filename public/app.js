@@ -19,6 +19,9 @@ $("dashboardRefresh").addEventListener("click",refreshDashboard);
 $("validateDataset").addEventListener("click",validateDataset);
 $("hfDownloadBtn").addEventListener("click",downloadHuggingFace);
 $("uploadVerifiedBtn").addEventListener("click",uploadVerified);
+$("hfTokenSave").addEventListener("click",saveHfToken);
+$("hfTokenRemove").addEventListener("click",removeHfToken);
+$("hfTokenToggle").addEventListener("click",()=>{const input=$("hfTokenInput"),show=input.type==="password";input.type=show?"text":"password";$("hfTokenToggle").textContent=show?"Hide":"Show"});
 $("startReview").addEventListener("click",()=>startReview());
 $("autoCheckBtn").addEventListener("click",autoCheckAll);
 $("reviewSave").addEventListener("click",saveCurrentReview);
@@ -27,10 +30,28 @@ $("reviewDelete").addEventListener("click",deleteCurrentReview);
 $("reviewSkip").addEventListener("click",skipCurrentReview);
 async function refreshHfUploadStatus(){
   try{const s=await api("/api/hf/status");
-    $("hfUploadStatus").textContent=s.configured?`${s.verified} verified clips ready · destination ${s.repo}/verified_clips`:`${s.verified} verified clips · set HF_TOKEN in Termux to enable uploads`;
+    $("hfUploadStatus").textContent=s.configured?s.verified+" verified clips ready · destination "+s.repo+"/verified_clips":s.verified+" verified clips · save a Hugging Face token to enable uploads";
     $("uploadVerifiedBtn").disabled=!s.configured||!s.verified;
     $("uploadVerifiedBtn").textContent="Upload verified clips ("+s.verified+")";
-  }catch(e){$("hfUploadStatus").textContent=e.message}
+    $("hfTokenState").textContent=s.configured?"Token saved on this device ✓":"No token saved";
+    $("hfTokenRemove").hidden=!s.configured;
+  }catch(e){$("hfUploadStatus").textContent=e.message;$("hfTokenState").textContent=e.message}
+}
+async function saveHfToken(){
+  const input=$("hfTokenInput"),button=$("hfTokenSave"),token=input.value.trim();
+  if(!token){toast("Paste your Hugging Face token first.");input.focus();return}
+  button.disabled=true;button.textContent="Saving…";
+  try{await api("/api/hf/token",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token})});input.value="";input.type="password";$("hfTokenToggle").textContent="Show";toast("Hugging Face token saved on this device.");await refreshHfUploadStatus()}
+  catch(e){toast(e.message);$("hfTokenState").textContent=e.message}
+  finally{button.disabled=false;button.textContent="Save token"}
+}
+async function removeHfToken(){
+  const button=$("hfTokenRemove");
+  if(!confirm("Remove the saved Hugging Face token from this device?"))return;
+  button.disabled=true;
+  try{await api("/api/hf/token",{method:"DELETE"});toast("Saved token removed.");await refreshHfUploadStatus()}
+  catch(e){toast(e.message)}
+  finally{button.disabled=false}
 }
 async function uploadVerified(){const button=$("uploadVerifiedBtn");button.disabled=true;button.textContent="Uploading…";
   try{const r=await api("/api/hf/upload",{method:"POST"});toast(`Uploaded ${r.uploaded} verified clips to ${r.repo}/${r.folder}`);$("hfUploadStatus").textContent=`Uploaded ${r.uploaded} clips to ${r.repo}/${r.folder}`}
